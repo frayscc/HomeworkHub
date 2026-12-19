@@ -1,0 +1,2 @@
+# Initial school administrator password (8–128 characters). Use a unique value.
+ADMIN_PASSWORD=

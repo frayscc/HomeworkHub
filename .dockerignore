@@ -1,0 +1,23 @@
+# Only files explicitly required by the production image enter the build context.
+**
+!package.json
+!package-lock.json
+!server.mjs
+!db.mjs
+!lib/
+lib/*
+!lib/*.mjs
+!scripts/
+scripts/*
+!scripts/backup-db.mjs
+!fonts/
+fonts/*
+!fonts/LXGWWenKai-UI.woff2
+!fonts/LICENSE-LXGW.txt
+!public/
+public/*
+!public/*.js
+!public/*.html
+!public/*.css
+!LICENSE
+!THIRD_PARTY_NOTICES.md

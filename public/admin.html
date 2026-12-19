@@ -1,0 +1,1570 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>管理后台 · 今日作业</title>
+  <link rel="preload" href="/fonts/LXGWWenKai-UI.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css?v=__APP_VERSION__">
+  <link rel="stylesheet" href="/admin.css?v=__APP_VERSION__">
+  <script src="/board-tools.js?v=__APP_VERSION__"></script>
+  <script>(function () { var t = localStorage.getItem("hh-theme"); if (t) document.documentElement.dataset.theme = t; })();</script>
+  <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js?v=__APP_VERSION__", { updateViaCache: "none" }).catch(function () {});</script>
+</head>
+<body class="paper console">
+  <div class="admin">
+    <aside class="side">
+      <div class="brand">
+        <span class="brand-mark">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v15H5.5A1.5 1.5 0 0 0 4 20.5z"/><path d="M20 5.5A1.5 1.5 0 0 0 18.5 4H13v15h5.5A1.5 1.5 0 0 1 20 20.5z"/></svg>
+        </span>
+        <div><div class="brand-name">HomeworkHub</div><div class="brand-sub">作业管理</div></div>
+      </div>
+      <nav id="nav" aria-label="管理菜单">
+        <span class="nav-group">教学</span>
+        <button type="button" data-p="home" data-admin="1">工作台</button>
+        <button type="button" data-p="entry">作业录入</button>
+        <button type="button" data-p="due">上交安排</button>
+        <button type="button" data-p="subjects">学科设置</button>
+        <span class="nav-group">班务</span>
+        <button type="button" data-p="classes">班级管理</button>
+        <button type="button" data-p="push" data-teacher-only hidden class="hidden">推送设置</button>
+        <button type="button" data-p="deliveries">推送记录</button>
+        <span class="nav-group">系统</span>
+        <button type="button" data-p="backups" data-admin="1">数据备份</button>
+        <button type="button" data-p="audit">操作记录</button>
+        <button type="button" data-p="admins" data-admin="1">管理员账号</button>
+        <button type="button" data-p="password">个人设置</button>
+      </nav>
+      <div class="side-foot">
+        <div id="identity"></div>
+        <div style="display:flex;gap:8px">
+          <button class="btn ghost" id="logout" type="button" style="flex:1">退出登录</button>
+          <button class="theme-toggle" id="theme-toggle" type="button" title="切换亮/暗">
+            <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+            <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.5M12 19.5V22M4.2 4.2l1.8 1.8M18 18l1.8 1.8M2 12h2.5M19.5 12H22M4.2 19.8 6 18M18 6l1.8-1.8"/></svg>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="console-top">
+        <label class="class-picker"><span>当前班级</span><select id="board-select" class="text-input select-input" disabled aria-label="切换当前班级"></select></label>
+        <div class="top-actions"><a class="btn sm" id="view-link" href="/" target="_blank" rel="noopener">大屏看板 ↗</a><span class="tool-wrap"></span></div>
+      </header>
+      <div id="workspace-note" role="alert" hidden></div>
+      <section class="panel-body" data-p="home">
+        <div class="overview-title">
+          <div><div id="today-label" class="hint"></div><h2>今日工作台</h2></div>
+          <div class="school-art" aria-hidden="true"></div>
+        </div>
+        <div class="metrics" id="metrics" aria-live="polite"></div>
+        <div class="panel table-panel">
+          <div class="table-tools"><h3>班级概览</h3>
+            <div class="field-row"><input type="search" class="text-input" id="find-board" placeholder="搜索班级或班主任" aria-label="搜索班级或班主任">
+            <select id="board-filter" class="text-input" aria-label="筛选班级"><option value="all">全部班级</option><option value="filled">已有登记</option><option value="empty">尚未登记</option><option value="failed">推送异常</option></select>
+            <button id="refresh-home" class="btn sm">刷新</button></div>
+          </div>
+          <div id="overview"></div>
+          <div class="table-foot" id="overview-hint"></div>
+        </div>
+      </section>
+      <section class="panel-body" data-p="due">
+        <div class="topline"><div><h2>上交安排</h2><div class="sub" id="due-count">按上交日期查看本班作业</div></div>
+          <div class="grp"><button class="btn sm" id="due-now">今天</button><button class="btn sm" id="due-next">明天</button><input type="date" id="due-date" class="text-input" aria-label="上交日期"></div>
+        </div>
+        <div id="due-list" class="panel table-panel"></div>
+      </section>
+      <section class="panel-body" data-p="deliveries">
+        <div class="topline"><div><h2>推送记录</h2><div class="sub">本班最近 100 次发送记录，含手动和定时推送</div></div>
+        <div class="grp"><button class="btn sm" id="refresh-deliveries">刷新</button><button class="btn primary" id="preview-today">预览今日作业</button></div></div>
+        <div class="col-2" id="delivery-plans"></div>
+        <div class="panel table-panel">
+          <div class="table-tools"><h3>发送明细</h3><div class="field-row">
+          <select id="delivery-channel" class="text-input" aria-label="渠道"><option value="">全部渠道</option><option value="wecom">企业微信</option><option value="qq">QQ 群</option></select>
+          <select id="delivery-result" class="text-input" aria-label="结果"><option value="">全部结果</option><option value="ok">成功</option><option value="partial">部分成功</option><option value="fail">失败</option><option value="skip">已跳过</option></select>
+          </div></div><div id="delivery-list"></div>
+        </div>
+      </section>
+      <section class="panel-body" data-p="backups">
+        <div class="topline"><div><h2>数据备份</h2><div class="sub">备份包含所有班级、账号和推送配置，请妥善保管下载的文件。</div></div>
+          <button id="backup-now" class="btn primary">立即备份</button></div>
+        <div class="col-2">
+          <div class="panel stack"><h3>运行状态</h3><p class="hint" id="backup-format"></p><div id="system-stats"></div></div>
+          <form class="panel stack" id="backup-form"><h3>自动备份</h3>
+            <div class="field-row"><label class="check-row"><input id="auto-backup" type="checkbox">每天备份</label>
+            <input type="time" aria-label="备份时间" class="text-input time-input" required id="backup-time" value="02:00"><button class="btn sm">保存计划</button></div>
+            <div class="hint" id="backup-zone"></div>
+          </form>
+        </div>
+        <p id="backup-status" role="status"></p>
+        <div class="panel table-panel"><div class="table-tools"><h3>备份文件</h3><button id="refresh-backups" class="btn sm">刷新</button></div>
+          <div id="backup-list"></div><div class="table-foot">手动备份会一直保留。请定期下载到其他设备，避免磁盘故障同时损坏原始数据和备份。</div>
+        </div>
+      </section>
+      <section class="panel-body" data-p="admins"><div class="topline"><div><h2>管理员账号</h2><div class="sub">班主任和录入账号请在班级管理中维护</div></div></div><div id="admin-account-slot"></div></section>
+      <!-- 作业录入 -->
+      <section class="panel-body" data-p="entry">
+        <div class="topline">
+          <div><h2>作业录入</h2><div class="sub">录入各科作业，改动自动保存</div></div>
+          <div class="grp">
+            <button class="btn sm" id="entry-preview">预览今日作业</button>
+            <span class="pill good" id="status"><span class="dot"></span>已同步</span>
+          </div>
+        </div>
+        <div>
+          <div class="panel entry-card">
+            <div class="entry-head">
+              <div class="date-wrap" style="position:relative">
+                <button class="date-trigger" id="date-trigger" type="button" aria-haspopup="dialog" aria-expanded="false">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9h18M8 2.5v4M16 2.5v4"/></svg>
+                  <span id="date-display">—</span>
+                  <svg class="chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+                </button>
+                <div class="cal-pop hidden" id="cal-pop" role="dialog">
+                  <div class="cal-head"><button class="cal-nav" id="cal-prev" type="button">‹</button><div class="cal-title" id="cal-title"></div><button class="cal-nav" id="cal-next" type="button">›</button></div>
+                  <div class="cal-weekdays"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span class="we">六</span><span class="we">日</span></div>
+                  <div class="cal-grid" id="cal-grid"></div>
+                  <div class="cal-foot"><button class="cal-today-link" id="cal-today" type="button">回到今天</button></div>
+                </div>
+              </div>
+              <button class="btn sm" id="today-btn" type="button">回到今天</button>
+              <span class="save-hint" id="save-hint">改动会自动保存</span>
+            </div>
+            <div id="entry-list"></div>
+          </div>
+
+
+        </div>
+      </section>
+
+      <section class="panel-body" data-p="subjects">
+        <div class="topline">
+          <div><h2>学科设置</h2><div class="sub">显示顺序同步至看板和推送。隐藏学科会保留原有作业。</div></div>
+          <div class="grp"><span id="subj-count" class="pill"></span><button class="btn primary" id="save-subjects" type="button">保存设置</button></div>
+        </div>
+        <div class="panel table-panel">
+          <div class="subj-head"><span>顺序</span><span>学科</span><span>今日登记</span><span>锁定状态</span><span>学科 PIN</span><span>显示</span></div>
+          <div class="subj-list" id="subj-list"></div>
+          <div class="table-foot" id="subj-help"></div>
+        </div>
+        <p class="save-hint" id="subj-saved" role="status"></p>
+      </section>
+
+      <!-- 推送设置 -->
+      <section class="panel-body hidden" data-p="push" data-teacher-only hidden>
+        <div class="topline"><div><h2>推送设置</h2><div class="sub">保存本班配置后，可发送今日作业或临时通知</div></div></div>
+        <div class="col-2">
+          <div class="panel stack" data-channel="wecom">
+            <h3>企业微信机器人</h3>
+            <label>Webhook 地址
+              <input id="wecom-webhook" class="text-input" type="password" autocomplete="new-password" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…">
+            </label>
+            <p class="hint" data-push-config></p>
+          </div>
+          <div class="panel stack" data-channel="qq">
+            <h3>QQ 开放平台机器人</h3>
+            <label>AppID<input id="qq-app-id" class="text-input" inputmode="numeric" autocomplete="off"></label>
+            <label>AppSecret<input id="qq-app-secret" class="text-input" type="password" autocomplete="new-password"></label>
+            <label>群 OpenID<input id="qq-group-openid" class="text-input" autocomplete="off" placeholder="填写群事件中的 group_openid"></label>
+            <p class="hint" data-push-config></p>
+          </div>
+        </div>
+        <template id="push-actions">
+          <label class="check-row"><input type="checkbox" data-push-active> 开启本渠道推送</label>
+          <div class="schedule-row">
+            <label class="check-row"><input type="checkbox" data-push-enabled> 每天定时发送</label>
+            <input class="text-input time-input" type="time" aria-label="定时发送时间" value="18:00" data-push-time>
+          </div>
+          <div class="field-row">
+            <button class="btn primary" type="button" data-push-action="save">保存配置</button>
+            <button class="btn" type="button" data-push-action="homework">发送今日作业</button>
+          </div>
+          <label>临时通知<textarea class="text-input" rows="3" maxlength="6000" data-push-content placeholder="如：大家好，我是本班作业提醒机器人。"></textarea></label>
+          <div class="field-row"><button class="btn" type="button" data-push-action="notice">发送通知</button></div>
+          <p class="save-hint" role="status" data-push-result></p>
+        </template>
+      </section>
+
+      <!-- 班级管理 -->
+      <section class="panel-body" data-p="classes">
+        <div class="topline">
+          <div><h2>班级管理</h2><div class="sub">进入班级后可管理班主任和录入账号</div></div>
+          <div class="grp"><span class="pill" id="class-count">共 0 个班级</span></div>
+        </div>
+        <div class="col-2">
+          <form class="panel stack" id="class-form" data-admin="1">
+            <h3 id="class-form-title">新建班级</h3>
+            <label for="new-class-name">班级名称</label>
+            <input id="new-class-name" class="text-input" placeholder="如 三年级一班" required>
+            <label for="new-class-slug">班级链接代码</label>
+            <input id="new-class-slug" class="text-input" placeholder="如 3a，留空自动生成">
+            <label for="class-teacher-name">班主任用户名</label>
+            <input id="class-teacher-name" class="text-input" minlength="3" maxlength="32" pattern="[a-zA-Z0-9_\-]{3,32}" autocomplete="off" aria-describedby="class-teacher-help">
+            <p class="hint" id="class-teacher-help">可填写现有未绑定的班主任账号，或输入新用户名创建账号。</p>
+            <label for="class-teacher-password">班主任初始密码</label>
+            <input id="class-teacher-password" class="text-input" type="password" minlength="8" maxlength="128" autocomplete="new-password" aria-describedby="class-password-help">
+            <p class="hint" id="class-password-help">新账号需要初始密码，首次登录时须修改。已有账号留空保留原密码。</p>
+            <div class="field-row">
+              <button class="btn primary" id="create-class" type="submit">创建班级</button>
+              <button class="btn ghost hidden" id="cancel-class-edit" type="button">取消编辑</button>
+            </div>
+            <span class="save-hint" id="class-hint" role="status"></span>
+          </form>
+          <div class="panel stack">
+            <h3>全部班级</h3>
+            <input id="find-class" type="search" class="text-input" aria-label="搜索班级" placeholder="搜索班级、链接或班主任">
+            <p class="hint" data-admin="1">归档后保留历史记录，并暂停修改和推送。</p>
+            <div id="class-list" style="display:flex;flex-direction:column;gap:10px"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel-body" data-p="class-detail">
+        <div class="topline">
+          <div><button class="btn ghost sm" type="button" id="back-to-classes" data-admin="1">返回班级管理</button><h2 id="class-detail-title" tabindex="-1"></h2></div>
+          <div class="grp">
+            <button class="btn" id="detail-entry" type="button">作业录入</button>
+            <button class="btn" id="detail-edit" type="button" data-admin="1">编辑班级与班主任</button>
+          </div>
+        </div>
+        <form class="panel stack hidden" id="board-colors">
+          <h3>教室主题色</h3>
+          <div class="field-row" id="color-options"></div>
+          <div class="hint">同步到本班录入页和大屏看板。每日轮换按服务器日期换色，亮暗模式仍可单独切换。</div>
+          <div class="field-row">
+            <button type="submit" class="btn primary">保存主题</button>
+            <span id="color-result" class="save-hint" role="status"></span>
+          </div>
+        </form>
+        <div id="class-account-slot">
+          <div class="panel stack" id="scoped-accounts">
+            <h3 id="account-section-title">本班账号</h3>
+            <p class="hint" id="account-section-hint">录入账号供科任老师和学生共用，只能编辑当天作业。</p>
+            <div id="account-create" class="stack hidden">
+              <div class="field-row">
+                <input id="acct-name" aria-label="用户名" class="text-input" placeholder="用户名">
+                <input id="acct-pwd" aria-label="初始密码" class="text-input" type="password" autocomplete="new-password" placeholder="初始密码，至少 8 位">
+              </div>
+              <div class="field-row hidden" id="account-profile-fields">
+                <select id="acct-role" class="text-input select-input" style="flex:1">
+                  <option value="classroom">录入账号</option>
+                  <option value="teacher">班主任</option>
+                  <option value="admin">管理员</option>
+                </select>
+                <select id="acct-class" class="text-input select-input" style="flex:1" title="绑定的班级"></select>
+              </div>
+              <div class="field-row">
+                <button class="btn primary" id="add-acct" type="button">创建账号</button>
+                <button class="btn ghost hidden" id="cancel-acct-edit" type="button">取消编辑</button>
+              </div>
+            </div>
+            <span class="save-hint" id="acct-hint" role="status"></span>
+            <div class="divider" id="acct-list" style="display:flex;flex-direction:column;gap:10px"></div>
+            <div class="divider stack hidden" id="reset-panel">
+              <h3 id="reset-title">重置密码</h3>
+              <div class="field-row">
+                <input id="reset-pwd" class="text-input" type="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="新密码，至少 8 位">
+                <input id="reset-confirm" class="text-input" type="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="再次输入新密码">
+              </div>
+              <div class="field-row"><button class="btn primary" id="confirm-reset" type="button">确认重置</button><button class="btn ghost" id="cancel-reset" type="button">取消</button></div>
+            </div>
+          </div>
+        </div>
+        <div class="panel stack" id="class-manual-push" data-admin="1">
+          <h3>手动发送</h3>
+          <label>发送内容
+            <select class="text-input select-input" id="class-send-kind">
+              <option value="homework">今日作业</option>
+              <option value="notice">临时通知</option>
+            </select>
+          </label>
+          <textarea class="text-input hidden" id="class-send-notice" aria-label="临时通知" rows="3" maxlength="6000"></textarea>
+          <div class="field-row">
+            <button class="btn" type="button" data-class-send="wecom">发送到企业微信</button>
+            <button class="btn" type="button" data-class-send="qq">发送到 QQ 群</button>
+          </div>
+          <span class="save-hint" role="status" id="class-send-result"></span>
+        </div>
+      </section>
+
+      <!-- 修改本人密码 -->
+      <section class="panel-body" data-p="password">
+        <div class="topline"><div><h2>修改我的密码</h2><div class="sub">适用于管理员和班主任账号</div></div></div>
+        <div class="panel stack" style="max-width:620px">
+          <p class="hint">为了保护账号，需要先验证当前密码。新密码至少 8 位；修改成功后所有设备会退出登录。</p>
+          <input id="current-pwd" class="text-input" type="password" autocomplete="current-password" placeholder="当前密码">
+          <input id="my-new-pwd" class="text-input" type="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="新密码，至少 8 位">
+          <input id="my-confirm-pwd" class="text-input" type="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="再次输入新密码">
+          <button class="btn primary" id="change-my-pwd" type="button">修改密码</button>
+          <span class="save-hint" id="pwd-hint"></span>
+        </div>
+      </section>
+
+      <!-- 操作记录 -->
+      <section class="panel-body" data-p="audit">
+        <div class="topline">
+          <div><h2>操作记录</h2><div class="sub">最近 100 条记录，时间按服务器时区显示</div></div>
+          <div class="grp">
+            <input type="search" class="text-input" id="audit-search" placeholder="搜索操作、账号、班级或 IP" aria-label="筛选操作记录">
+            <select id="audit-scope" class="text-input" data-admin="1" aria-label="记录范围"><option value="all">全校记录</option><option value="current">当前班级</option></select>
+            <button class="btn sm" id="refresh-audit" type="button">刷新</button>
+          </div>
+        </div>
+        <div class="panel stack"><div class="audit-list" id="audit-list"><span class="hint">正在读取…</span></div></div>
+      </section>
+    </div>
+  </div>
+
+  <dialog id="preview-dialog" class="panel console-dialog">
+    <div class="stack"><h3 id="preview-title">发送预览</h3><p id="preview-meta" class="hint"></p><pre id="preview-text"></pre>
+    <div class="field-row" id="preview-choices"><button class="btn" data-preview="wecom">发送到企业微信</button><button class="btn" data-preview="qq">发送到 QQ 群</button></div>
+    <div id="preview-result" role="status"></div>
+    <div class="field-row"><button class="btn" data-dismiss>关闭</button><button id="preview-confirm" class="btn primary">确认发送</button></div></div>
+  </dialog>
+  <dialog id="backup-dialog" class="panel console-dialog">
+    <form id="download-backup" class="stack"><h3>下载全校备份</h3><p id="download-file" class="hint"></p>
+      <label>当前管理员密码<input class="text-input" type="password" id="backup-password" autocomplete="current-password" required></label>
+      <div id="download-status" role="status"></div>
+      <div class="field-row"><button class="btn" type="button" data-dismiss>取消</button><button class="btn primary">验证并下载</button></div>
+    </form>
+  </dialog>
+  <script src="/admin-workspace.js?v=__APP_VERSION__"></script>
+  <script src="/subject-lock.js?v=__APP_VERSION__"></script>
+  <script>
+    const CATALOG = [
+      { name: "语文", en: "Chinese", optional: false }, { name: "数学", en: "Math", optional: false },
+      { name: "英语", en: "English", optional: false }, { name: "物理", en: "Physics", optional: false },
+      { name: "化学", en: "Chemistry", optional: false }, { name: "历史", en: "History", optional: false },
+      { name: "道法", en: "Civics", optional: false }, { name: "生物", en: "Biology", optional: true },
+      { name: "地理", en: "Geography", optional: true }
+    ];
+    const SUBJECT_EN = Object.fromEntries(CATALOG.map(s => [s.name, s.en]));
+    const WEEK_CN = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+
+    const state = {
+      user: null, classId: "", classes: [], subjects: [], days: {},
+      selected: "", today: "", timezone: "", appVersion: "", pendingVersion: "",
+      calY: 0, calM: 0, saveTimer: null, saveInFlight: null, dirty: false,
+      editRevision: null, editBaseEntries: {}, editBaseItems: [], es: null, updateTimer: null,
+      editingUser: null, resetUser: null, accountClassId: "", accountScope: ""
+    };
+
+    function pad(n) { return String(n).padStart(2, "0"); }
+    function todayStr() { if (state.today) return state.today; const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+    function parse(s) { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); }
+    function ymd(d) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+    function weekday(s) { return WEEK_CN[parse(s).getDay()]; }
+    function displayCN(s) { const [y, m, d] = s.split("-").map(Number); return `${y} 年 ${m} 月 ${d} 日`; }
+    function esc(v) { return String(v ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+    const cq = () => `class=${encodeURIComponent(state.classId)}`;
+    function flash(id, txt) { const h = document.getElementById(id); if (h) { h.textContent = txt; setTimeout(() => { if (h.textContent === txt) h.textContent = ""; }, 2400); } }
+    const cloneEntries = entries => JSON.parse(JSON.stringify(entries || {}));
+    const cloneItems = items => JSON.parse(JSON.stringify(items || []));
+    const draftKey = (classId, date) => `homework-draft:v2:${classId}:${date}`;
+    const calendarSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9h18M8 2.5v4M16 2.5v4"/></svg>';
+
+    function fallbackItems(day) {
+      const items = [];
+      for (const subject of state.subjects) {
+        String(day?.entries?.[subject] || "").replace(/\r/g, "").split("\n").map(x => x.trim()).filter(x => x && x !== "无" && x !== "—")
+          .forEach((content, sortOrder) => items.push({ id: crypto.randomUUID(), subject, content, dueDate: null, sortOrder }));
+      }
+      return items;
+    }
+    function itemsForDay(day) { return Array.isArray(day?.items) ? cloneItems(day.items) : fallbackItems(day); }
+    function entriesFromItems(items) {
+      const grouped = Object.fromEntries(state.subjects.map(subject => [subject, []]));
+      for (const item of items) if (grouped[item.subject] && item.content.trim()) grouped[item.subject].push(item.content.trim());
+      return Object.fromEntries(state.subjects.map(subject => [subject, grouped[subject].join("\n")]));
+    }
+    function addDays(date, count) { const d = new Date(`${date}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + count); return d.toISOString().slice(0, 10); }
+    function dueLabel(assignedDate, dueDate) {
+      if (!dueDate) return "";
+      const diff = Math.round((Date.parse(`${dueDate}T00:00:00Z`) - Date.parse(`${assignedDate}T00:00:00Z`)) / 86400000);
+      if (diff === 1) return "明";
+      if (diff === 2) return "后";
+      const d = new Date(`${dueDate}T00:00:00Z`);
+      const week = WEEK_CN[d.getUTCDay()];
+      return week;
+    }
+
+    function observeAppVersion(version) {
+      if (!version) return;
+      if (!state.appVersion) { state.appVersion = version; return; }
+      if (version === state.appVersion) return;
+      state.pendingVersion = version;
+      scheduleSafeReload();
+    }
+    function scheduleSafeReload() {
+      if (state.updateTimer) return;
+      state.updateTimer = setTimeout(async () => {
+        state.updateTimer = null;
+        await flushPendingSave();
+        if (state.dirty || state.saveInFlight || state.subjectDirty || document.querySelector("dialog[open]")) { scheduleSafeReload(); return; }
+        location.reload();
+      }, 1200);
+    }
+    async function checkAppVersion() {
+      try {
+        const res = await fetch("/api/meta", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        observeAppVersion(data.appVersion);
+        if (state.subjectLocks && data.today !== state.subjectLocks.date && !state.dirty && !state.saveInFlight) {
+          await loadState();
+        }
+      } catch {}
+    }
+
+    // theme + nav
+    document.getElementById("theme-toggle").addEventListener("click", () => {
+      const n = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      document.documentElement.dataset.theme = n; localStorage.setItem("hh-theme", n);
+    });
+    const nav = document.getElementById("nav");
+    const picker = document.getElementById("board-select");
+    const workspace = createAdminWorkspace({ state, esc, cq, isAdmin, switchClass, selectPanel, setDate, flushPendingSave });
+    function currentClass() { return state.classes.find(c => c.id === state.classId); }
+    function updatePicker() {
+      picker.value = state.classId;
+      picker.disabled = !isAdmin() || state.switching || picker.options.length < 2;
+      const cls = currentClass();
+      document.getElementById("view-link").href = cls ? "/c/" + encodeURIComponent(cls.slug) : "/";
+    }
+    nav.addEventListener("click", e => {
+      const b = e.target.closest("button"); if (!b) return;
+      if (b.hidden || b.classList.contains("hidden")) return;
+      if (!isAdmin() && b.dataset.p === "classes") return openClassDetail(currentClass());
+      selectPanel(b.dataset.p);
+    });
+
+    function selectPanel(key) {
+      if (!isAdmin() && ["home","backups","admins"].includes(key)) return;
+      state.panel = key;
+      const archived = key === "class-detail" && state.classes.some(c => c.id === state.accountClassId && c.archived);
+      picker.closest(".class-picker").hidden = archived;
+      document.getElementById("view-link").hidden = archived;
+      workspace.notify("");
+      closeCal(); closeDuePopover();
+      nav.querySelectorAll("button").forEach(b=>b.setAttribute("aria-current", b.dataset.p === (key==="class-detail"?"classes":key) ? "page":"false"));
+      nav.querySelectorAll("button").forEach(button => button.classList.toggle("active", button.dataset.p === (key === "class-detail" ? "classes" : key)));
+      document.querySelectorAll(".panel-body").forEach(panel => panel.classList.toggle("active", panel.dataset.p === key));
+      if (nav.scrollWidth > nav.clientWidth) nav.querySelector(".active")?.scrollIntoView({ block:"nearest", inline:"nearest" });
+      if (key === "admins") showAccounts("admins");
+      if (key === "audit") loadAudit();
+      if (key === "entry") entryList.querySelectorAll("textarea").forEach(autosize);
+      if (key === "subjects") updateSubjectStats();
+      workspace.load(key);
+      window.scrollTo(0, 0);
+    }
+
+    async function loadMe() {
+      const res = await fetch("/api/auth/me");
+      const data = await res.json();
+      if (!data.user || !["admin", "teacher"].includes(data.user.role)) { location.href = "/login.html?next=/admin.html"; return; }
+      state.user = data.user;
+    }
+    function isAdmin() { return state.user && state.user.role === "admin"; }
+
+    async function loadClasses() {
+      const res = await fetch("/api/classes");
+      if (!res.ok) throw new Error("无法加载班级");
+      const data = await res.json();
+      state.classes = data.classes || [];
+      const available = state.classes.filter(c => !c.archived);
+      if (!state.classId) state.classId = available[0]?.id || "";
+      picker.innerHTML = available.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
+      updatePicker();
+      renderClassList();
+      populateAcctClass();
+    }
+
+    function populateAcctClass() {
+      const sel = document.getElementById("acct-class");
+      const cur = sel.value;
+      const active = state.classes.filter(c => !c.archived);
+      sel.innerHTML = active.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
+      sel.value = active.find(c => c.id === cur) ? cur : state.classId;
+    }
+    document.getElementById("find-class").oninput = renderClassList;
+    function renderClassList() {
+      const list = document.getElementById("class-list");
+      const archivedCount = state.classes.filter(c => c.archived).length;
+      document.getElementById("class-count").textContent = `共 ${state.classes.length} 个班级${archivedCount ? ` · 已归档 ${archivedCount}` : ""}`;
+      const query = document.getElementById("find-class").value.trim().toLowerCase();
+      list.innerHTML = state.classes.filter(c=>[c.name,c.slug,c.teacher].join(" ").toLowerCase().includes(query)).map(c => `
+          <div class="acct-row" style="${c.archived ? "opacity:.72" : ""}">
+          <div class="who">
+            <strong>${esc(c.name)}${c.archived ? " · 已归档" : ""}</strong>
+            <span>/c/${esc(c.slug)} · ${c.teacher ? "已绑定班主任" : "未绑定班主任"}</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn sm" type="button" data-enter="${esc(c.id)}">进入班级</button>
+            ${isAdmin() ? `<button class="btn ghost sm" type="button" data-class-edit="${esc(c.id)}">编辑</button>
+            <button class="btn ghost sm" type="button" data-archive="${esc(c.id)}" data-next="${c.archived ? "0" : "1"}">${c.archived ? "恢复" : "归档"}</button>` : ""}
+            ${isAdmin() && c.archived && c.id !== "default" ? `<button class="btn ghost sm" type="button" data-del="${esc(c.id)}">永久删除</button>` : ""}
+          </div>
+        </div>`).join("") || '<p class="hint">没有符合条件的班级</p>';
+    }
+    const classForm = document.getElementById("class-form");
+    const classSubmit = document.getElementById("create-class");
+    const classNameInput = document.getElementById("new-class-name");
+    const classSlugInput = document.getElementById("new-class-slug");
+    const classTeacherInput = document.getElementById("class-teacher-name");
+    const classPasswordInput = document.getElementById("class-teacher-password");
+    const cancelClassEdit = document.getElementById("cancel-class-edit");
+    let editingClass = null;
+
+    function fillClassForm(cls = null) {
+      editingClass = cls;
+      classForm.reset();
+      classNameInput.value = cls?.name || "";
+      classSlugInput.value = cls?.slug || "";
+      classTeacherInput.value = cls?.teacher || "";
+      document.getElementById("class-form-title").textContent = cls ? "编辑班级" : "新建班级";
+      classSubmit.textContent = cls ? "保存班级" : "创建班级";
+      cancelClassEdit.classList.toggle("hidden", !cls);
+      document.getElementById("class-hint").textContent = "";
+    }
+    cancelClassEdit.addEventListener("click", () => fillClassForm());
+
+    classForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      if (classSubmit.disabled) return;
+      const name = classNameInput.value.trim();
+      const slug = classSlugInput.value.trim();
+      const username = classTeacherInput.value.trim();
+      const password = classPasswordInput.value;
+      if (!name) { flash("class-hint", "请填写班级名称"); return; }
+      if (!username && password) { flash("class-hint", "请填写班主任用户名"); return; }
+      if (editingClass?.teacher && username !== editingClass.teacher &&
+          !confirm("保存后会解除原班主任账号与本班的绑定。继续保存？")) return;
+
+      const body = { name, slug };
+      const currentClass = editingClass;
+      if (currentClass) body.id = currentClass.id;
+      if (username || currentClass?.teacher) body.teacher = { username };
+      if (password) body.teacher.password = password;
+      classSubmit.disabled = true;
+      cancelClassEdit.disabled = true;
+      flash("class-hint", "正在保存…");
+      try {
+        const res = await fetch("/api/classes", {
+          method: currentClass ? "PUT" : "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          flash("class-hint", "保存失败：" + (data.error === "slug already in use" ? "班级链接代码已被使用" : data.error || res.status));
+          return;
+        }
+        fillClassForm();
+        flash("class-hint", currentClass ? "班级已更新" : "班级已创建");
+        await loadClasses();
+
+      } catch {
+        flash("class-hint", "操作失败，请检查网络连接。");
+      } finally {
+        classSubmit.disabled = false;
+        cancelClassEdit.disabled = false;
+      }
+    });
+    document.getElementById("class-list").addEventListener("click", async e => {
+      if (classSubmit.disabled) return;
+      const enter = e.target.closest("[data-enter]"), edit = e.target.closest("[data-class-edit]"), archive = e.target.closest("[data-archive]"), del = e.target.closest("[data-del]");
+      if (enter) {
+        const cls = state.classes.find(item => item.id === enter.dataset.enter);
+        if (cls && (cls.archived || await switchClass(cls.id))) openClassDetail(cls);
+      } else if (edit) {
+        const cls = state.classes.find(c => c.id === edit.dataset.classEdit);
+        if (cls) {
+          fillClassForm(cls);
+          classNameInput.focus();
+        }
+      } else if (archive) {
+        const c = state.classes.find(x => x.id === archive.dataset.archive);
+        const archived = archive.dataset.next === "1";
+        if (!await flushPendingSave()) return workspace.notify("作业尚未保存，暂时无法归档。");
+        if (archived && !confirm(`归档班级「${c ? c.name : archive.dataset.archive}」？历史数据会保留，但该班将停止修改和定时推送。`)) return;
+        const res = await fetch("/api/classes/archive", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: archive.dataset.archive, archived }) });
+        const data = await res.json();
+        if (!res.ok) { alert((archived ? "归档" : "恢复") + "失败：" + (data.error === "cannot archive the last active class" ? "系统至少需要一个使用中的班级" : (data.error || res.status))); return; }
+        const changed = archived && state.classId === archive.dataset.archive;
+        await loadClasses();
+        if (changed) {
+          const target = state.classes.find(cls=>!cls.archived);
+          if (!target || !await switchClass(target.id)) location.reload();
+        }
+      } else if (del) {
+        const c = state.classes.find(x => x.id === del.dataset.del);
+        if (!confirm(`永久删除班级「${c ? c.name : del.dataset.del}」？该班全部作业记录会被删除，且无法恢复。`)) return;
+        const res = await fetch("/api/classes", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: del.dataset.del }) });
+        if (!res.ok) { alert("删除失败：" + ((await res.json()).error || res.status)); return; }
+        if (editingClass?.id === del.dataset.del) fillClassForm();
+        if (state.classId === del.dataset.del) state.classId = "";
+        await loadClasses();
+
+      }
+    });
+    function applyRoleUI() {
+      if (!isAdmin()) nav.querySelector('[data-p="classes"]').lastChild.textContent = "本班账号";
+      document.getElementById("identity").innerHTML = '<strong>'+esc(state.user.username)+'</strong><small>'+(isAdmin()?"学校管理员":"班主任")+'</small>';
+      document.querySelectorAll("[data-admin]").forEach(element => element.classList.toggle("hidden", !isAdmin()));
+      document.querySelectorAll("[data-teacher-only]").forEach(element => {
+        element.hidden = state.user?.role !== "teacher";
+        element.classList.toggle("hidden", element.hidden);
+      });
+    }
+
+    const colorForm = document.getElementById("board-colors");
+    const colorResult = document.getElementById("color-result");
+    document.getElementById("color-options").innerHTML = Object.entries({ ...BoardColors.colors, daily: "每日轮换" })
+      .map(([key, name]) => `<label class="color-choice" data-palette="${key}"><input type="radio" name="palette" value="${key}" required><span></span>${name}</label>`).join("");
+    colorForm.onsubmit = async event => {
+      event.preventDefault();
+      const id = state.accountClassId;
+      const boardTheme = colorForm.elements.palette.value;
+      const submit = colorForm.querySelector("button");
+      submit.disabled = true;
+      colorResult.textContent = "正在保存…";
+      try {
+        const res = await fetch("/api/classes/board-theme?class=" + encodeURIComponent(id), {
+          method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ boardTheme })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "保存失败");
+        const cls = state.classes.find(c => c.id === id);
+        if (cls) cls.boardTheme = data.boardTheme;
+        if (state.accountClassId === id) colorResult.textContent = "已保存，教室页面会自动换色";
+      } catch (error) {
+        if (state.accountClassId === id) colorResult.textContent = error.message;
+      } finally { submit.disabled = false; }
+    };
+    function openClassDetail(cls) {
+      state.accountClassId = cls.id;
+      colorForm.classList.toggle("hidden", !isAdmin() || cls.archived);
+      colorForm.elements.palette.value = cls.boardTheme || "sage";
+      colorResult.textContent = "";
+      document.getElementById("class-detail-title").textContent = cls.name + (cls.archived ? "（已归档）" : "");
+      document.getElementById("detail-entry").disabled = cls.archived;
+      document.getElementById("class-manual-push").classList.toggle("hidden", !isAdmin() || cls.archived);
+      document.getElementById("class-send-result").textContent = "";
+      document.getElementById("class-send-kind").value = "homework";
+      document.getElementById("class-send-notice").value = "";
+      document.getElementById("class-send-notice").classList.add("hidden");
+      selectPanel("class-detail");
+      showAccounts("class");
+      document.getElementById("class-detail-title").focus();
+    }
+    document.getElementById("back-to-classes").addEventListener("click", () => selectPanel("classes"));
+    document.getElementById("detail-edit").addEventListener("click", () => {
+      const cls = state.classes.find(item => item.id === state.accountClassId);
+      if (!cls || !isAdmin()) return;
+      selectPanel("classes");
+      fillClassForm(cls);
+      classNameInput.focus();
+    });
+    document.getElementById("detail-entry").addEventListener("click", async () => {
+      if (!await switchClass(state.accountClassId)) return;
+      document.getElementById("board-select").value = state.classId;
+      selectPanel("entry");
+    });
+    document.getElementById("class-send-kind").addEventListener("change", event => {
+      document.getElementById("class-send-notice").classList.toggle("hidden", event.target.value !== "notice");
+    });
+    document.getElementById("class-manual-push").addEventListener("click", event => {
+      const button = event.target.closest("[data-class-send]");
+      if (!button || state.classId !== state.accountClassId) return;
+      const notice = document.getElementById("class-send-notice");
+      const custom = document.getElementById("class-send-kind").value === "notice";
+      if (custom && !notice.value.trim()) return flash("class-send-result","请填写通知内容。");
+      workspace.preview(button.dataset.classSend, custom ? notice.value.trim() : null, false, () => { if (custom) notice.value = ""; });
+    });
+
+    // ---- entry ----
+    const entryList = document.getElementById("entry-list");
+    function autosize(t) { t.style.height = "auto"; t.style.height = Math.max(42, t.scrollHeight) + "px"; }
+    function resetEditBase() {
+      const day = state.days[state.selected] || { entries: {}, updatedAt: null };
+      state.editRevision = day.updatedAt || null;
+      state.editBaseEntries = cloneEntries(day.entries);
+      state.editBaseItems = itemsForDay(day);
+      state.dirty = false;
+    }
+    function updateDueButton(row) {
+      const button = row.querySelector(".due-btn");
+      const label = dueLabel(state.selected, row.dataset.dueDate);
+      button.classList.toggle("has-due", Boolean(label));
+      button.innerHTML = label ? `<span>${esc(label)}</span>` : calendarSvg;
+      button.title = row.dataset.dueDate ? `上交日期：${row.dataset.dueDate}` : "设置上交日期";
+      button.setAttribute("aria-label", button.title);
+    }
+    function createItemRow(subject, item = {}) {
+      const row = document.createElement("div");
+      row.className = "homework-item-row";
+      row.dataset.id = item.id || crypto.randomUUID();
+      row.dataset.subject = subject;
+      row.dataset.dueDate = item.dueDate || "";
+      row.innerHTML = `<textarea class="homework-item-input" rows="1" maxlength="1000" placeholder="填写一项${esc(subject)}作业"></textarea><button class="due-btn" type="button"></button><button class="item-icon-btn" type="button" title="删除此项" aria-label="删除此项">×</button>`;
+      const input = row.querySelector("textarea");
+      input.value = item.content || "";
+      input.addEventListener("input", () => { autosize(input); queueSave(); });
+      input.addEventListener("keydown", event => {
+        if (event.key === "Enter" && !event.isComposing) {
+          event.preventDefault();
+          const next = createItemRow(subject);
+          row.after(next); next.querySelector("textarea").focus(); queueSave();
+        } else if (event.key === "Backspace" && !input.value && row.parentElement.querySelectorAll(".homework-item-row").length > 1) {
+          event.preventDefault();
+          const previous = row.previousElementSibling?.querySelector("textarea");
+          row.remove(); if (previous) previous.focus(); queueSave();
+        }
+      });
+      input.addEventListener("paste", event => {
+        const lines = event.clipboardData.getData("text").replace(/\r/g, "").split("\n").filter(line => line.trim());
+        if (lines.length <= 1) return;
+        event.preventDefault(); input.value = lines.shift().trim(); autosize(input);
+        let cursor = row;
+        for (const content of lines) { const next = createItemRow(subject, { content: content.trim() }); cursor.after(next); cursor = next; }
+        cursor.querySelector("textarea").focus(); queueSave();
+      });
+      row.querySelector(".due-btn").addEventListener("click", event => { event.stopPropagation(); openDuePopover(row); });
+      row.querySelector(".item-icon-btn").addEventListener("click", () => {
+        if (row.dataset.dueDate && !confirm("此项已设置上交日期，确定删除吗？")) return;
+        const parent = row.parentElement; row.remove();
+        if (!parent.querySelector(".homework-item-row")) parent.prepend(createItemRow(subject));
+        queueSave();
+      });
+      updateDueButton(row);
+      requestAnimationFrame(() => autosize(input));
+      return row;
+    }
+    function receiveSubjectLocks(next) {
+      if (!next || JSON.stringify(state.subjectLocks) === JSON.stringify(next)) return;
+      const draft = state.dirty || state.saveInFlight ? collectItems() : null;
+      state.subjectLocks = next;
+      if (state.selected === next.date) {
+        const day = state.days[state.selected] || {};
+        const items = HomeworkSubjectLock.replaceItems(draft || itemsForDay(day), next, state.selected);
+        state.days[state.selected] = { ...day, entries: entriesFromItems(items), items };
+        renderEntries();
+      }
+      updateSubjectStats();
+    }
+    function lockButton(subject) {
+      const locks = state.subjectLocks;
+      if (locks?.date !== state.selected || !locks.configured.includes(subject)) return null;
+      const locked = locks.locked.includes(subject);
+      const classId = state.classId;
+      const date = state.selected;
+      return HomeworkSubjectLock.button({
+        action: locked ? "unlock" : "lock", subject, label: locked ? "已锁定 · 解锁" : "锁定",
+        date, query: "?" + cq(), before: flushPendingSave,
+        isCurrent: () => state.classId === classId && state.selected === date,
+        onError: error => { document.getElementById("save-hint").textContent = error; },
+        done: next => { if (state.classId === classId) receiveSubjectLocks(next); }
+      });
+    }
+
+    function renderEntries() {
+      const day = state.days[state.selected] || {};
+      const items = HomeworkSubjectLock.replaceItems(itemsForDay(day), state.subjectLocks, state.selected);
+      entryList.innerHTML = "";
+      for (const name of state.subjects) {
+        const section = document.createElement("div"); section.className = "subj-entry";
+        section.innerHTML = `<div class="lab"><span class="c-pill">${HomeworkDisplay.icon(name)}${esc(name)}</span><span class="en">${esc(SUBJECT_EN[name] || "")}</span></div><div class="homework-items"></div><button class="add-homework-item" type="button">＋ 添加一项</button>`;
+        const container = section.querySelector(".homework-items");
+        const subjectItems = items.filter(item => item.subject === name).sort((a, b) => a.sortOrder - b.sortOrder);
+        for (const item of subjectItems.length ? subjectItems : [{}]) container.appendChild(createItemRow(name, item));
+        section.querySelector(".add-homework-item").addEventListener("click", () => { const row = createItemRow(name); container.appendChild(row); HomeworkDisplay.numberRows(entryList); row.querySelector("textarea").focus(); });
+        const locked = state.subjectLocks?.date === state.selected && state.subjectLocks.locked.includes(name);
+        if (locked) section.querySelectorAll("textarea, button").forEach(control => { control.disabled = true; });
+        const button = lockButton(name);
+        if (button) section.querySelector(".lab").append(button);
+        entryList.appendChild(section);
+      }
+      HomeworkDisplay.numberRows(entryList);
+    }
+    function collectItems() {
+      const items = [];
+      for (const subject of state.subjects) {
+        let sortOrder = 0;
+        entryList.querySelectorAll(".homework-item-row").forEach(row => {
+          if (row.dataset.subject !== subject) return;
+          const content = row.querySelector("textarea").value.trim();
+          if (!content || content === "无" || content === "—") return;
+          items.push({ id: row.dataset.id, subject, content, dueDate: row.dataset.dueDate || null, sortOrder: sortOrder++ });
+        });
+      }
+      return HomeworkSubjectLock.replaceItems(items, state.subjectLocks, state.selected);
+    }
+    const duePopover = document.createElement("div");
+    duePopover.className = "due-popover hidden";
+    duePopover.innerHTML = `<div class="due-popover-title">设置上交日期</div><div class="due-quick"><button type="button" data-offset="1">明天</button><button type="button" data-offset="2">后天</button></div><div class="due-custom"><input class="text-input" type="date"><button class="btn sm" type="button" data-custom="1">确定</button></div><button class="due-clear" type="button">清除上交日期</button>`;
+    document.body.appendChild(duePopover);
+    let dueTarget = null;
+    function closeDuePopover() { duePopover.classList.add("hidden"); dueTarget = null; }
+    function setTargetDueDate(date) {
+      if (!dueTarget) return;
+      dueTarget.dataset.dueDate = date || ""; updateDueButton(dueTarget); closeDuePopover(); queueSave();
+    }
+    function openDuePopover(row) {
+      dueTarget = row;
+      const input = duePopover.querySelector('input[type="date"]');
+      input.min = addDays(state.selected, 1); input.value = row.dataset.dueDate || input.min;
+      duePopover.classList.remove("hidden");
+      const rect = row.querySelector(".due-btn").getBoundingClientRect();
+      const left = Math.max(12, Math.min(window.innerWidth - 272, rect.right - 260));
+      const top = Math.min(window.innerHeight - 210, rect.bottom + 8);
+      duePopover.style.left = `${left}px`; duePopover.style.top = `${Math.max(12, top)}px`;
+    }
+    duePopover.querySelectorAll("[data-offset]").forEach(button => button.addEventListener("click", () => setTargetDueDate(addDays(state.selected, Number(button.dataset.offset)))));
+    duePopover.querySelector("[data-custom]").addEventListener("click", () => {
+      const input = duePopover.querySelector('input[type="date"]');
+      if (!input.value || input.value <= state.selected) {
+        input.setCustomValidity("上交日期必须晚于作业日期"); input.reportValidity(); return;
+      }
+      input.setCustomValidity(""); setTargetDueDate(input.value);
+    });
+    duePopover.querySelector('input[type="date"]').addEventListener("input", event => event.currentTarget.setCustomValidity(""));
+    duePopover.querySelector(".due-clear").addEventListener("click", () => setTargetDueDate(""));
+    document.addEventListener("click", event => { if (!duePopover.classList.contains("hidden") && !duePopover.contains(event.target) && !event.target.closest(".due-btn")) closeDuePopover(); });
+    function setSaving() { const st = document.getElementById("status"); st.innerHTML = '<span class="dot"></span>正在保存…'; st.className = "pill"; }
+    function setSaved() {
+      const st = document.getElementById("status"); st.innerHTML = '<span class="dot"></span>已同步'; st.className = "pill good";
+      document.getElementById("save-hint").textContent = "已保存 " + new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+    }
+    function currentSnapshot() {
+      const items = collectItems();
+      return {
+        classId: state.classId,
+        date: state.selected,
+        items,
+        entries: entriesFromItems(items),
+        revision: state.editRevision,
+        baseEntries: cloneEntries(state.editBaseEntries),
+        baseItems: cloneItems(state.editBaseItems)
+      };
+    }
+    function persistDraft(snapshot) {
+      try {
+        localStorage.setItem(draftKey(snapshot.classId, snapshot.date), JSON.stringify(snapshot));
+        state.noLocalDraft = false;
+      } catch { state.noLocalDraft = true; }
+    }
+    function clearDraft(snapshot) {
+      try { localStorage.removeItem(draftKey(snapshot.classId, snapshot.date)); }
+      catch { /* Browser storage can be disabled while server saves still work. */ }
+    }
+    function applySavedEntries(snapshot, savedItems) {
+      if (state.classId !== snapshot.classId || state.selected !== snapshot.date) return;
+      const savedBySlot = new Map(savedItems.map(item => [`${item.subject}\u0000${item.sortOrder}`, item]));
+      for (const subject of state.subjects) {
+        let order = 0;
+        entryList.querySelectorAll(".homework-item-row").forEach(row => {
+          if (row.dataset.subject !== subject || !row.querySelector("textarea").value.trim()) return;
+          const sent = snapshot.items.find(item => item.subject === subject && item.sortOrder === order);
+          const saved = savedBySlot.get(`${subject}\u0000${order}`);
+          if (sent && saved && row.querySelector("textarea").value.trim() === sent.content) {
+            row.dataset.id = saved.id;
+            if (row.dataset.dueDate === (sent.dueDate || "")) {
+              row.dataset.dueDate = saved.dueDate || ""; updateDueButton(row);
+            }
+          }
+          order += 1;
+        });
+      }
+    }
+    async function forceOrAcceptConflict(snapshot, data) {
+      const names = (data.conflicts || []).join("、") || "当前日期";
+      const overwrite = confirm(`${names} 已被其他设备修改。\n\n确定：保留本机内容并覆盖服务器\n取消：采用服务器最新内容`);
+      if (!overwrite) {
+        state.days[snapshot.date] = data.current || { entries: {}, updatedAt: null };
+        clearDraft(snapshot);
+        if (state.classId === snapshot.classId && state.selected === snapshot.date) { resetEditBase(); renderEntries(); }
+        setSaved();
+        document.getElementById("save-hint").textContent = "已采用服务器最新内容";
+        return true;
+      }
+      const res = await fetch(`/api/day?class=${encodeURIComponent(snapshot.classId)}`, {
+        method: "PUT", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ date: snapshot.date, items: snapshot.items })
+      });
+      if (!res.ok) return false;
+      const saved = await res.json();
+      state.days[snapshot.date] = { entries: saved.entries || snapshot.entries, items: saved.items || snapshot.items, updatedAt: saved.updatedAt || null };
+      if (state.dirty) {
+        state.editRevision = saved.updatedAt;
+        state.editBaseEntries = cloneEntries(saved.entries);
+        state.editBaseItems = cloneItems(saved.items);
+        persistDraft(currentSnapshot());
+        return true;
+      }
+      clearDraft(snapshot);
+      if (state.classId === snapshot.classId && state.selected === snapshot.date) { resetEditBase(); renderEntries(); }
+      setSaved();
+      return true;
+    }
+    async function saveSnapshot(snapshot) {
+      persistDraft(snapshot);
+      try {
+        const res = await fetch(`/api/day?class=${encodeURIComponent(snapshot.classId)}`, {
+          method: "PUT", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ date: snapshot.date, items: snapshot.items, revision: snapshot.revision, baseEntries: snapshot.baseEntries, baseItems: snapshot.baseItems })
+        });
+        const data = await res.json().catch(() => {
+          if (res.ok) throw new Error("missing save response");
+          return {};
+        });
+        if (res.status === 423) {
+          receiveSubjectLocks(data.subjectLocks);
+          state.dirty = true;
+          document.getElementById("save-hint").textContent = "已锁定学科保留服务器内容";
+          return false;
+        }
+        if (res.status === 409 && data.current) {
+          if (state.dirty) return false;
+          return await forceOrAcceptConflict(snapshot, data);
+        }
+        const reason = homeworkSaveError(res.status, data.error);
+        if (reason) {
+          state.saveBlocked = !state.dirty;
+          document.getElementById("status").textContent = "未同步";
+          const message = reason + (state.noLocalDraft ? "，本地存储不可用，请勿关闭页面" : "，草稿已保留");
+          document.getElementById("save-hint").textContent = message;
+          return false;
+        }
+        if (!res.ok) throw new Error(data.error || "save failed");
+        const savedEntries = data.entries || snapshot.entries;
+        const savedItems = data.items || snapshot.items;
+        state.days[snapshot.date] = { entries: savedEntries, items: savedItems, updatedAt: data.updatedAt || null };
+        applySavedEntries(snapshot, savedItems);
+        if (state.classId === snapshot.classId && state.selected === snapshot.date) {
+          state.editRevision = data.updatedAt || null;
+          state.editBaseEntries = cloneEntries(savedEntries);
+          state.editBaseItems = cloneItems(savedItems);
+        }
+        if (!state.dirty) clearDraft(snapshot);
+        else persistDraft(currentSnapshot());
+        if (!state.dirty) setSaved();
+        return true;
+      } catch {
+        state.dirty = true;
+        document.getElementById("status").textContent = "未同步";
+        document.getElementById("save-hint").textContent = state.noLocalDraft ? "保存失败，无法保留本地草稿，请勿关闭页面" : "保存失败，草稿已保留，将自动重试";
+        return false;
+      }
+    }
+    async function flushPendingSave() {
+      clearTimeout(state.saveTimer); state.saveTimer = null;
+      while (state.saveInFlight) await state.saveInFlight;
+      if (state.saveBlocked && state.dirty) return false;
+      if (!state.dirty) return true;
+      const snapshot = currentSnapshot();
+      state.dirty = false;
+      state.saveInFlight = saveSnapshot(snapshot);
+      const ok = await state.saveInFlight;
+      state.saveInFlight = null;
+      if (!ok) state.dirty = true;
+      if (state.dirty && !state.saveBlocked && !state.saveTimer) state.saveTimer = setTimeout(() => { state.saveTimer = null; flushPendingSave(); }, ok ? 200 : 2000);
+      return ok && !state.dirty;
+    }
+    function queueSave() {
+      state.saveBlocked = false;
+      HomeworkDisplay.numberRows(entryList);
+      state.dirty = true;
+      setSaving();
+      persistDraft(currentSnapshot());
+      clearTimeout(state.saveTimer);
+      state.saveTimer = setTimeout(() => { state.saveTimer = null; flushPendingSave(); }, 450);
+    }
+    function restoreDraft() {
+      try {
+        const raw = localStorage.getItem(draftKey(state.classId, state.selected));
+        if (!raw) return false;
+        const draft = JSON.parse(raw);
+        if (draft.classId !== state.classId || draft.date !== state.selected || (!draft.entries && !draft.items)) return false;
+        const serverDay = state.days[state.selected] || { entries: {}, items: [], updatedAt: null };
+        const draftItems = Array.isArray(draft.items) ? cloneItems(draft.items) : fallbackItems({ entries: draft.entries });
+        const draftEntries = draft.entries || entriesFromItems(draftItems);
+        state.days[state.selected] = { entries: cloneEntries(draftEntries), items: draftItems, updatedAt: serverDay.updatedAt };
+        state.editRevision = Object.hasOwn(draft, "revision") ? draft.revision : serverDay.updatedAt;
+        state.editBaseEntries = cloneEntries(draft.baseEntries || serverDay.entries);
+        state.editBaseItems = cloneItems(draft.baseItems || serverDay.items || []);
+        renderEntries();
+        state.dirty = true;
+        setSaving();
+        state.saveTimer = setTimeout(() => { state.saveTimer = null; flushPendingSave(); }, 300);
+        return true;
+      } catch { return false; }
+    }
+
+    // ---- calendar ----
+    const calPop = document.getElementById("cal-pop"), calGrid = document.getElementById("cal-grid"), calTitle = document.getElementById("cal-title"), trigger = document.getElementById("date-trigger");
+    function dayHasContent(d) { const e = state.days[d] && state.days[d].entries; return Boolean(e && Object.values(e).some(v => String(v || "").trim() && v !== "无" && v !== "—")); }
+    function openCal() { const dt = parse(state.selected); state.calY = dt.getFullYear(); state.calM = dt.getMonth(); renderCal(); calPop.classList.remove("hidden"); trigger.setAttribute("aria-expanded", "true"); }
+    function closeCal() { calPop.classList.add("hidden"); trigger.setAttribute("aria-expanded", "false"); }
+    function renderCal() {
+      const todayS = todayStr(); calTitle.textContent = `${state.calY} 年 ${state.calM + 1} 月`;
+      const first = new Date(state.calY, state.calM, 1); const start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7)); calGrid.innerHTML = "";
+      for (let i = 0; i < 42; i++) {
+        const cell = new Date(start); cell.setDate(start.getDate() + i); const ds = ymd(cell); const inMonth = cell.getMonth() === state.calM; const wd = cell.getDay();
+        const btn = document.createElement("button"); btn.type = "button"; btn.className = "cal-day"; btn.textContent = cell.getDate();
+        if (!inMonth) btn.classList.add("is-outside");
+        if ((wd === 0 || wd === 6) && inMonth) btn.classList.add("is-weekend");
+        if (ds === todayS) btn.classList.add("is-today");
+        if (ds === state.selected) btn.classList.add("is-selected");
+        if (dayHasContent(ds)) btn.classList.add("has-data");
+        btn.addEventListener("click", () => setDate(ds));
+        calGrid.appendChild(btn);
+      }
+    }
+    async function setDate(ds) {
+      closeCal(); closeDuePopover();
+      if (state.switching || state.loadingDate) return;
+      state.loadingDate = true;
+      document.querySelector(".entry-card").inert = true;
+      try {
+        if (!await flushPendingSave()) return;
+        if (!state.days[ds]) {
+          const res = await fetch("/api/day?date="+encodeURIComponent(ds)+"&"+cq());
+          if (!res.ok) throw new Error();
+          const data=await res.json();
+          state.days[ds] = { entries:data.entries, items:data.items, updatedAt:data.updatedAt };
+          observeAppVersion(data.appVersion);
+        }
+        state.selected = ds;
+        document.getElementById("date-display").textContent = displayCN(ds) + " " + weekday(ds);
+        resetEditBase(); renderEntries(); restoreDraft();
+        workspace.notify("");
+      } catch { workspace.notify("读取作业失败，已保留原日期。"); }
+      finally { state.loadingDate=false; document.querySelector(".entry-card").inert=false; }
+    }
+    trigger.addEventListener("click", () => calPop.classList.contains("hidden") ? openCal() : closeCal());
+    document.getElementById("cal-prev").addEventListener("click", () => { const d = new Date(state.calY, state.calM - 1, 1); state.calY = d.getFullYear(); state.calM = d.getMonth(); renderCal(); });
+    document.getElementById("cal-next").addEventListener("click", () => { const d = new Date(state.calY, state.calM + 1, 1); state.calY = d.getFullYear(); state.calM = d.getMonth(); renderCal(); });
+    document.getElementById("cal-today").addEventListener("click", () => setDate(todayStr()));
+    document.getElementById("today-btn").addEventListener("click", () => setDate(todayStr()));
+    document.addEventListener("click", e => { if (!calPop.classList.contains("hidden") && !calPop.contains(e.target) && !trigger.contains(e.target)) closeCal(); });
+    document.addEventListener("keydown", e => { if (e.key === "Escape") { closeCal(); closeDuePopover(); } });
+
+    // ---- subjects ----
+    const subjList = document.getElementById("subj-list");
+    function updateSubjectStats() {
+      for (const row of subjList.children) {
+        const input = row.querySelector("[data-subj]");
+        const name = input.dataset.subj;
+        const count = (state.days[state.today]?.items || []).filter(item=>item.subject===name).length;
+        const locked = state.subjectLocks?.locked.includes(name);
+        row.querySelector(".subj-total").textContent = count ? count+" 项" : "未登记";
+        row.querySelector(".subj-lock").textContent = locked ? "已锁定" : "未锁定";
+        row.querySelector(".subj-lock").classList.toggle("ok", !!locked);
+        input.disabled = !!locked;
+        row.classList.toggle("inactive", !input.checked);
+        const slot = row.querySelector(".pin-slot");
+        const configured = state.subjectLocks?.configured.includes(name);
+        slot.textContent = configured ? "已设置" : "未设置";
+        if (isAdmin() && state.subjects.includes(name)) {
+          const classId=state.classId;
+          slot.replaceChildren(HomeworkSubjectLock.button({
+            action:"configure",subject:name,query:"?"+cq(),label: configured?"重设 PIN":"设置 PIN",
+            done:next=>{ if (state.classId===classId) receiveSubjectLocks(next); }
+          }));
+        }
+      }
+    }
+    function renderSubjects() {
+      const active = new Set(state.subjects);
+      const all = [...active, ...CATALOG.map(s=>s.name).filter(s=>!active.has(s))];
+      subjList.innerHTML = all.map(name => `
+        <div class="subj-toggle">
+          <div class="move-tools">${isAdmin() ? `<span draggable="true" title="拖动排序">⠿</span>
+            <button type="button" data-move="-1" aria-label="上移${esc(name)}">↑</button><button type="button" data-move="1" aria-label="下移${esc(name)}">↓</button>` : ""}</div>
+          <div class="subj-name-lg">${HomeworkDisplay.icon(name)}${esc(name)}</div>
+          <div class="subj-total"></div><span class="subj-lock tag"></span><div class="pin-slot"></div>
+          <label class="switch"><input type="checkbox" aria-label="显示${esc(name)}" data-subj="${esc(name)}" ${active.has(name)?"checked":""}><span class="track"></span></label>
+        </div>`).join("");
+      document.getElementById("subj-help").textContent=(isAdmin()?"拖动左侧手柄或使用箭头排序。新增学科保存后可设置 PIN。":"学科顺序和 PIN 由管理员设置。")+"已锁定的学科需先解锁才能隐藏。";
+      updateSubjectStats();
+      updateSubjCount();
+    }
+    function orderedSubjects() { return [...subjList.querySelectorAll("input:checked")].map(i=>i.dataset.subj); }
+    function updateSubjCount() {
+      const ordered = orderedSubjects();
+      state.subjectDirty = JSON.stringify(ordered)!==JSON.stringify(state.subjects);
+      document.getElementById("subj-count").textContent="显示 "+ordered.length+" 科"+(state.subjectDirty?" · 待保存":"");
+      document.getElementById("save-subjects").disabled=!state.subjectDirty;
+      for(const row of subjList.children) {
+        row.classList.toggle("inactive", !row.querySelector("input").checked);
+        const buttons=row.querySelectorAll("[data-move]");
+        if(buttons.length) { buttons[0].disabled=!row.previousElementSibling; buttons[1].disabled=!row.nextElementSibling; }
+      }
+    }
+    subjList.addEventListener("change",updateSubjCount);
+    subjList.addEventListener("click",event=>{
+      const move=event.target.closest("[data-move]");
+      if(!move) return;
+      const row=move.closest(".subj-toggle");
+      if(move.dataset.move==="-1") row.previousElementSibling?.before(row);
+      else row.nextElementSibling?.after(row);
+      updateSubjCount(); move.focus();
+    });
+    let dragged;
+    subjList.ondragstart=e=>{
+      if(!isAdmin()||!e.target.draggable) return;
+      dragged=e.target.closest(".subj-toggle");
+      e.dataTransfer.setData("text/plain",dragged.querySelector("input").dataset.subj);
+      dragged.classList.add("moving");
+    };
+    subjList.ondragover=e=>{
+      if(!dragged) return;
+      e.preventDefault();
+      const target=e.target.closest(".subj-toggle");
+      if(!target || dragged===target) return;
+      const rect=target.getBoundingClientRect();
+      if(e.clientY<rect.top+rect.height/2) target.before(dragged); else target.after(dragged);
+      updateSubjCount();
+    };
+    subjList.ondrop=e=>e.preventDefault();
+    subjList.ondragend=()=>{ dragged?.classList.remove("moving"); dragged=null; };
+    document.getElementById("save-subjects").onclick=async e=>{
+      const ordered=orderedSubjects();
+      const classId=state.classId;
+      if (!ordered.length) return flash("subj-saved","请至少保留一个学科");
+      const button=e.currentTarget;
+      button.disabled=true;
+      subjList.inert=true;
+      try {
+        if(!await flushPendingSave()) throw new Error("作业尚未保存，请先处理录入页提示。");
+        if(classId!==state.classId) return;
+        const res=await fetch("/api/subjects?"+cq(),{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({subjects:ordered})});
+        const data=await res.json();
+        if(classId!==state.classId) return;
+        if(!res.ok) throw new Error(data.error||"保存失败");
+        state.subjects=data.subjects;
+        renderSubjects(); renderEntries();
+        flash("subj-saved","已保存，大屏与文字通知已更新");
+      } catch(error) { flash("subj-saved",error.message); }
+      finally { subjList.inert=false; updateSubjCount(); }
+    };
+
+    // ---- push ----
+    const pushPanels = [...document.querySelectorAll("[data-channel]")];
+    for (const panel of pushPanels) {
+      panel.append(document.getElementById("push-actions").content.cloneNode(true));
+      panel.querySelectorAll("input, textarea, button").forEach(control => { control.disabled = true; });
+      panel.addEventListener("click", handlePushAction);
+    }
+
+    function setPushPanel(panel, schedule) {
+      const get = selector => panel.querySelector(selector);
+      get("[data-push-active]").checked = schedule.active;
+      get("[data-push-enabled]").checked = schedule.enabled;
+      get("[data-push-time]").value = schedule.time;
+      if (panel.dataset.channel === "qq") {
+        get("#qq-app-id").value = schedule.appId || "";
+        get("#qq-app-secret").value = "";
+        get("#qq-group-openid").value = schedule.groupOpenid || "";
+        get("[data-push-config]").textContent = schedule.hasAppSecret ? "已保存 AppSecret，留空保留。" :
+          schedule.appConfigured ? "正在使用服务器的旧版机器人凭据。" : "请填写 QQ 机器人的配置。";
+      } else {
+        get("#wecom-webhook").value = "";
+        get("[data-push-config]").textContent = schedule.hasWebhook ? "已保存 Webhook，留空保留。" : "请填写企业微信 Webhook。";
+      }
+    }
+
+    async function loadSchedule() {
+      const classId = state.classId;
+      const query = cq();
+      await Promise.all(pushPanels.map(async panel => {
+        const controls = [...panel.querySelectorAll("input, textarea, button")];
+        controls.forEach(control => { control.disabled = true; });
+        const result = panel.querySelector("[data-push-result]");
+        result.textContent = "";
+        panel.querySelector("[data-push-content]").value = "";
+        if (!classId) return;
+        try {
+          const res = await fetch(`/api/${panel.dataset.channel}/schedule?${query}`);
+          const data = await res.json();
+          if (state.classId !== classId) return;
+          if (!res.ok) throw new Error(data.error || res.status);
+          setPushPanel(panel, data.schedule);
+          controls.forEach(control => { control.disabled = false; });
+        } catch {
+          if (state.classId === classId) result.textContent = "读取推送配置失败。";
+        }
+      }));
+    }
+
+    async function handlePushAction(event) {
+      const button = event.target.closest("[data-push-action]");
+      if (!button || button.disabled) return;
+      const panel = event.currentTarget;
+      const channel = panel.dataset.channel;
+      const action = button.dataset.pushAction;
+      const get = selector => panel.querySelector(selector);
+      const result = get("[data-push-result]");
+      const classId = state.classId;
+      const query = cq();
+      const save = action === "save";
+      const body = {};
+      if (save) {
+        body.active = get("[data-push-active]").checked;
+        body.enabled = get("[data-push-enabled]").checked;
+        body.time = get("[data-push-time]").value;
+        if (channel === "qq") {
+          body.appId = get("#qq-app-id").value.trim();
+          body.groupOpenid = get("#qq-group-openid").value.trim();
+          const secret = get("#qq-app-secret").value.trim();
+          if (secret) body.appSecret = secret;
+          if (!body.appId) body.appSecret = "";
+        } else {
+          const webhook = get("#wecom-webhook").value.trim();
+          if (webhook) body.webhook = webhook;
+        }
+      } else if (action === "notice") {
+        body.content = get("[data-push-content]").value.trim();
+        if (!body.content) { result.textContent = "请填写通知内容。"; return; }
+      }
+      if (!save) return workspace.preview(channel, body.content, false, () => { if (body.content) get("[data-push-content]").value = ""; });
+      const buttons = [...panel.querySelectorAll("[data-push-action]")];
+      buttons.forEach(control => { control.disabled = true; });
+      result.textContent = "正在保存…";
+      try {
+        const res = await fetch(`/api/${channel}/schedule?${query}`, {
+          method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (state.classId !== classId) return;
+        if (!res.ok) { result.textContent = data.error || "保存失败"; return; }
+        setPushPanel(panel, data.schedule);
+        result.textContent = "配置已保存。";
+      } catch {
+        if (state.classId === classId) result.textContent = "操作失败，请检查网络连接。";
+      } finally {
+        if (state.classId === classId) buttons.forEach(control => { control.disabled = false; });
+      }
+    }
+
+    // ---- account ----
+    async function showAccounts(scope) {
+      state.accountScope = scope;
+      const admins = scope === "admins";
+      document.getElementById(admins ? "admin-account-slot" : "class-account-slot").append(document.getElementById("scoped-accounts"));
+      document.getElementById("account-section-title").textContent = admins ? "管理员账号" : "本班账号";
+      document.getElementById("account-section-hint").textContent = admins ?
+        "管理员可管理全校班级。" : "科任老师和学生可共用录入账号，只能编辑当天作业。";
+      cancelAccountEdit();
+      cancelPasswordReset();
+      document.getElementById("acct-hint").textContent = "";
+      await loadUsers();
+    }
+    function accountQuery() {
+      return state.accountScope === "admins" ? "scope=admins" : "class=" + encodeURIComponent(state.accountClassId);
+    }
+    async function loadUsers() {
+      const query = accountQuery();
+      const list = document.getElementById("acct-list");
+      const form = document.getElementById("account-create");
+      list.textContent = "正在读取…";
+      form.classList.add("hidden");
+      try {
+        const res = await fetch("/api/users?" + query);
+        if (!res.ok) throw new Error();
+        const { users } = await res.json();
+        if (query !== accountQuery()) return;
+        const cls = state.classes.find(item => item.id === state.accountClassId);
+        const admins = state.accountScope === "admins";
+        const canCreate = admins || (cls && !cls.archived && !users.some(account => account.role === "classroom"));
+        form.classList.toggle("hidden", !canCreate && !state.editingUser);
+        list.innerHTML = users.length ? users.map(u => {
+          const roleLabel = ({ admin: "管理员", teacher: "班主任", classroom: "录入账号" })[u.role];
+          const manage = isAdmin() || (u.role === "classroom" && !cls?.archived);
+          return `<div class="acct-row">
+            <div class="who"><strong>${esc(u.username)}</strong><span>${roleLabel}${u.mustChangePassword ? " · 待首次改密" : ""}</span></div>
+            <div class="field-row">
+              ${isAdmin() && u.username !== state.user.username && u.username !== "admin" ? `<button class="btn ghost sm" type="button" data-edit="${esc(u.username)}" data-role="${esc(u.role)}" data-class="${esc(u.classId || "")}">编辑权限</button>` : ""}
+              ${manage && u.username !== state.user.username ? `<button class="btn ghost sm" type="button" data-reset="${esc(u.username)}" data-role="${esc(u.role)}">重置密码</button>` : ""}
+              ${manage && u.username !== "admin" && u.username !== state.user.username ? `<button class="btn ghost sm" type="button" data-del="${esc(u.username)}">删除</button>` : ""}
+            </div>
+          </div>`;
+        }).join("") : "暂无账号";
+      } catch {
+        if (query === accountQuery()) list.textContent = "读取账号失败。";
+      }
+    }
+    document.getElementById("acct-role").addEventListener("change", event => {
+      document.getElementById("acct-class").classList.toggle("hidden", event.target.value === "admin");
+    });
+    document.getElementById("acct-list").addEventListener("click", async e => {
+      const edit = e.target.closest("button[data-edit]"), reset = e.target.closest("button[data-reset]"), del = e.target.closest("button[data-del]");
+      if (edit) {
+        state.editingUser = edit.dataset.edit;
+        document.getElementById("account-create").classList.remove("hidden");
+        document.getElementById("account-profile-fields").classList.remove("hidden");
+        document.getElementById("acct-name").value = state.editingUser;
+        document.getElementById("acct-name").disabled = true;
+        document.getElementById("acct-pwd").value = "";
+        document.getElementById("acct-pwd").classList.add("hidden");
+        document.getElementById("acct-role").value = edit.dataset.role;
+        document.getElementById("acct-class").value = edit.dataset.class;
+        document.getElementById("acct-class").classList.toggle("hidden", edit.dataset.role === "admin");
+        document.getElementById("add-acct").textContent = "保存账号资料";
+        document.getElementById("cancel-acct-edit").classList.remove("hidden");
+        document.getElementById("acct-name").scrollIntoView({ behavior: "smooth", block: "center" });
+      } else if (reset) {
+        state.resetUser = { username: reset.dataset.reset, role: reset.dataset.role };
+        document.getElementById("reset-title").textContent = `重置 ${state.resetUser.username} 的密码`;
+        document.getElementById("reset-pwd").value = "";
+        document.getElementById("reset-confirm").value = "";
+        document.getElementById("reset-panel").classList.remove("hidden");
+        document.getElementById("reset-pwd").focus();
+      } else if (del) {
+        if (!confirm(`确定删除账号 ${del.dataset.del}？`)) return;
+        const res = await fetch("/api/users", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: del.dataset.del }) });
+        if (res.ok) await loadUsers();
+        else flash("acct-hint", "删除账号失败。");
+      }
+    });
+    function cancelAccountEdit() {
+      state.editingUser = null;
+      document.getElementById("account-profile-fields").classList.add("hidden");
+      document.getElementById("acct-name").value = "";
+      document.getElementById("acct-name").disabled = false;
+      document.getElementById("acct-pwd").value = "";
+      document.getElementById("acct-pwd").classList.remove("hidden");
+      document.getElementById("add-acct").textContent = state.accountScope === "admins" ? "创建管理员" : "创建录入账号";
+      document.getElementById("cancel-acct-edit").classList.add("hidden");
+    }
+    document.getElementById("cancel-acct-edit").addEventListener("click", () => { cancelAccountEdit(); loadUsers(); });
+    function cancelPasswordReset() {
+      state.resetUser = null;
+      document.getElementById("reset-pwd").value = "";
+      document.getElementById("reset-confirm").value = "";
+      document.getElementById("reset-panel").classList.add("hidden");
+    }
+    document.getElementById("cancel-reset").addEventListener("click", cancelPasswordReset);
+    document.getElementById("confirm-reset").addEventListener("click", async () => {
+      const password = document.getElementById("reset-pwd").value;
+      const confirmPassword = document.getElementById("reset-confirm").value;
+      if ([...password].length < 8) { flash("acct-hint", "新密码至少 8 位"); return; }
+      if (password !== confirmPassword) { flash("acct-hint", "两次输入的密码不一致"); return; }
+      const target = state.resetUser;
+      if (!target) return;
+      const res = await fetch("/api/users/password", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: target.username, password }) });
+      const data = await res.json();
+      if (!res.ok) { flash("acct-hint", "重置失败：" + (data.error || res.status)); return; }
+      cancelPasswordReset(); flash("acct-hint", target.role === "classroom" ? "录入账号密码已重置。" : "密码已重置，该账号须在下次登录时改密。"); loadUsers();
+    });
+    document.getElementById("add-acct").addEventListener("click", async () => {
+      const username = document.getElementById("acct-name").value.trim();
+      const password = document.getElementById("acct-pwd").value;
+      const role = state.editingUser ? document.getElementById("acct-role").value : state.accountScope === "admins" ? "admin" : "classroom";
+      if (!username || (!state.editingUser && password.length < 8)) { flash("acct-hint", "请填写用户名和至少 8 位初始密码"); return; }
+      const body = { username, role };
+      if (!state.editingUser) body.password = password;
+      if (role !== "admin") body.classId = state.editingUser ? document.getElementById("acct-class").value : state.accountClassId;
+      const res = await fetch("/api/users?" + accountQuery(), { method: state.editingUser ? "PUT" : "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const data = await res.json();
+      if (!res.ok || !data.ok) { flash("acct-hint", "保存失败：" + (data.error || res.status)); return; }
+      cancelAccountEdit(); flash("acct-hint", "账号已保存"); loadUsers();
+    });
+    document.getElementById("change-my-pwd").addEventListener("click", async () => {
+      const currentPassword = document.getElementById("current-pwd").value;
+      const password = document.getElementById("my-new-pwd").value;
+      const confirmPassword = document.getElementById("my-confirm-pwd").value;
+      if (password.length < 8) { flash("pwd-hint", "新密码至少 8 位"); return; }
+      if (password !== confirmPassword) { flash("pwd-hint", "两次输入的新密码不一致"); return; }
+      const res = await fetch("/api/users/password", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ currentPassword, password }) });
+      const data = await res.json();
+      if (res.ok && data.ok) { location.href = "/login.html"; } else flash("pwd-hint", "修改失败：" + (data.error === "current password is incorrect" ? "当前密码不正确" : (data.error || res.status)));
+    });
+    const AUDIT_LABELS = {
+      "backup.daily": "每日备份", "backup.create": "手动备份", "backup.failed": "备份失败", "backup.settings": "修改备份计划", "backup.download": "下载数据库备份",
+      "class.board_theme": "修改教室主题色",
+      "homework.save": "保存作业", "subjects.update": "修改学科", "class.create": "创建班级",
+      "subject.pin_set": "设置学科 PIN", "subject.lock": "锁定学科作业", "subject.unlock": "解锁学科作业",
+      "class.teacher_password_set": "设置班主任初始密码",
+      "class.update": "修改班级", "class.archive": "归档班级", "class.restore": "恢复班级", "class.delete": "删除班级", "class.font_scale": "修改海报字号",
+      "user.create": "创建账号", "user.update": "修改账号资料", "user.upsert": "创建或更新账号", "user.delete": "删除账号", "password.change": "修改本人密码",
+      "password.reset": "重置账号密码", "wecom.send": "推送企业微信", "wecom.send_scheduled": "定时推送企业微信",
+      "wecom.schedule": "修改企业微信推送计划", "qq.send": "推送 QQ 群", "qq.send_scheduled": "定时推送 QQ 群",
+      "qq.schedule": "修改 QQ 推送计划"
+    };
+    let auditRequest = 0;
+    let auditRows = [];
+    const auditList = document.getElementById("audit-list");
+    const auditSearch = document.getElementById("audit-search");
+    const auditScope = document.getElementById("audit-scope");
+    function renderAudit() {
+      const query = auditSearch.value.trim().toLowerCase();
+      const names = new Map(state.classes.map(c => [c.id, c.name]));
+      auditList.innerHTML = auditRows.map(row => {
+        const action = AUDIT_LABELS[row.action] || row.action;
+        const time = new Date(row.createdAt).toLocaleString("zh-CN", { hour12:false, timeZone:state.timezone });
+        const details = [row.actor || "系统", row.ip, names.get(row.classId) || row.classId, row.target].filter(Boolean).join(" · ");
+        if (!(action+" "+details+" "+time).toLowerCase().includes(query)) return "";
+        return '<div class="audit-row"><div><strong>'+esc(action)+'</strong><span>'+esc(details)+'</span></div><time>'+esc(time)+'</time></div>';
+      }).join("") || '<span class="hint">暂无符合条件的记录</span>';
+    }
+    async function loadAudit() {
+      const requestId = ++auditRequest;
+      auditRows = [];
+      auditList.textContent = "正在读取…";
+      const query = isAdmin() && auditScope.value==="all" ? "scope=all" : cq();
+      try {
+        const res = await fetch("/api/audit?"+query+"&limit=100");
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        if (requestId !== auditRequest) return;
+        auditRows = data.audit || [];
+        renderAudit();
+      } catch {
+        if (requestId === auditRequest) auditList.textContent = "读取失败，请点击刷新重试";
+      }
+    }
+    auditScope.onchange = loadAudit;
+    auditSearch.oninput = renderAudit;
+    document.getElementById("refresh-audit").addEventListener("click", loadAudit);
+
+    document.getElementById("logout").addEventListener("click", async () => {
+      if (!await flushPendingSave()) return workspace.notify("作业尚未保存，请检查后再退出。");
+      await fetch("/api/auth/logout", { method: "POST" }); location.href = "/login.html";
+    });
+
+    // ---- class switching / load ----
+    async function fetchClass(id) {
+      const res = await fetch("/api/state?class="+encodeURIComponent(id));
+      if(!res.ok) throw new Error("班级读取失败");
+      const data = await res.json();
+      if(data.class?.id!==id || data.class.archived) throw new Error("班级已归档或不可用");
+      return data;
+    }
+    function applyClass(data) {
+      state.classId = data.class.id;
+      state.today = state.selected = data.today;
+      state.timezone = data.timezone;
+      observeAppVersion(data.appVersion);
+      state.days = data.days || {};
+      state.subjects = data.subjects;
+      state.subjectLocks = data.subjectLocks;
+      document.getElementById("date-display").textContent = displayCN(state.selected) + " " + weekday(state.selected);
+      document.getElementById("due-date").value = state.today;
+      document.getElementById("save-hint").textContent="改动会自动保存";
+      resetEditBase(); renderEntries(); restoreDraft(); renderSubjects();
+    }
+    async function loadState() {
+      const id=state.classId;
+      const data=await fetchClass(id);
+      if(id===state.classId && !state.switching && !state.dirty && !state.saveInFlight) applyClass(data);
+    }
+    function connectEvents() {
+      if (state.es) state.es.close();
+      const classId = state.classId;
+      const es = new EventSource(`/api/events?${cq()}`); state.es = es;
+      es.onmessage = event => {
+        if (classId !== state.classId || state.es !== es) return;
+        const payload = JSON.parse(event.data);
+        if (payload.type === "state") {
+          observeAppVersion(payload.state.appVersion);
+          state.today = payload.state.today || state.today;
+          if (!state.dirty && !state.saveInFlight && payload.state.subjects &&
+              JSON.stringify(payload.state.subjects) !== JSON.stringify(state.subjects)) {
+            state.subjects = payload.state.subjects;
+            if (state.subjectDirty) updateSubjCount();
+            else renderSubjects();
+          }
+          Object.assign(state.days, payload.state.days || {});
+          receiveSubjectLocks(payload.state.subjectLocks);
+          if (!state.dirty && !state.saveInFlight && !(document.activeElement && document.activeElement.tagName === "TEXTAREA")) {
+            resetEditBase(); renderEntries();
+          }
+        } else {
+          observeAppVersion(payload.appVersion);
+          state.today = payload.today || state.today;
+          if (payload.type === "day") {
+            const editingSameDay = state.selected === payload.date && (state.dirty || state.saveInFlight || entryList.contains(document.activeElement));
+            if (!editingSameDay) state.days[payload.date] = payload.day;
+            if (state.selected === payload.date && !editingSameDay) { resetEditBase(); renderEntries(); }
+            if (state.panel==="subjects") updateSubjectStats();
+            if (state.panel==="due" || state.panel==="home") workspace.load(state.panel);
+          } else if (payload.type === "subject-locks") {
+            receiveSubjectLocks(payload.subjectLocks);
+          } else if (payload.type === "subjects") {
+            if (state.dirty || state.saveInFlight) flushPendingSave().then(ok => { if (ok) loadState(); });
+            else {
+              state.subjects = payload.subjects || state.subjects;
+              if (state.subjectDirty && JSON.stringify(orderedSubjects()) !== JSON.stringify(state.subjects)) {
+                updateSubjCount();
+                workspace.notify("其他设备已修改学科设置，请核对后再保存。");
+              } else renderSubjects();
+              renderEntries();
+            }
+            if (state.panel==="due" || state.panel==="home") workspace.load(state.panel);
+          }
+        }
+      };
+    }
+    async function switchClass(id) {
+      if (state.switching || state.loadingDate || !state.classes.some(c=>c.id===id && !c.archived)) {
+        updatePicker(); return false;
+      }
+      if (id===state.classId) return true;
+      if (state.subjectDirty && !confirm("学科设置尚未保存。要放弃变更并切换班级吗？")) {
+        updatePicker(); return false;
+      }
+      state.switching=true;
+      updatePicker();
+      const admin=document.querySelector(".admin");
+      admin.inert=true;
+      closeDuePopover(); closeCal();
+      try {
+        if (!await flushPendingSave()) throw new Error("请先处理未保存的作业。");
+        const next=await fetchClass(id);
+        if (state.dirty || state.saveInFlight) throw new Error("作业正在同步，请稍后再试。");
+        state.es?.close();
+        applyClass(next);
+        connectEvents();
+        workspace.notify("");
+        return true;
+      } catch(error) {
+        workspace.notify("未切换班级。"+error.message);
+        return false;
+      } finally {
+        state.switching=false;
+        admin.inert=false;
+        updatePicker();
+      }
+    }
+    picker.onchange=async ()=>{
+      const id=picker.value;
+      if(!await switchClass(id)) return;
+      if(state.panel==="class-detail") openClassDetail(currentClass());
+      else if(state.panel==="audit") loadAudit();
+      else workspace.load(state.panel);
+    };
+
+    // ---- init ----
+    state.selected = todayStr();
+    document.querySelector(".admin").inert=true;
+    loadMe().then(async ()=>{
+      applyRoleUI();
+      await loadClasses();
+      if(!state.classId) throw new Error("未绑定可用班级，请联系管理员。");
+      await loadState();
+      connectEvents();
+      selectPanel(isAdmin()?"home":"entry");
+      if(!isAdmin()) await loadSchedule();
+    }).catch(error=>{
+      workspace.notify(error.message+" 请检查登录或刷新页面。");
+      nav.inert=true;
+      picker.disabled=true;
+    }).finally(()=>{document.querySelector(".admin").inert=false;});
+    setInterval(checkAppVersion, 60_000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) checkAppVersion(); });
+    window.addEventListener("pagehide", () => { if (state.dirty) persistDraft(currentSnapshot()); });
+  </script>
+</body>
+</html>

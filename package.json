@@ -1,0 +1,29 @@
+{
+  "name": "homeworkhub",
+  "version": "0.6.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "backup": "node scripts/backup-db.mjs",
+    "check": "node --check server.mjs && node --check lib/app.mjs && node --check lib/store.mjs && node --check workers/index.mjs",
+    "lint": "eslint .",
+    "test": "node --test",
+    "workers:dev": "wrangler dev --local",
+    "workers:check": "wrangler deploy --dry-run",
+    "workers:deploy": "wrangler deploy",
+    "snapshot:convert": "node scripts/snapshot-to-db.mjs",
+    "test:workers": "HH_RUNTIME=workers node --test --test-timeout=30000 test/server.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "eslint": "^9.39.4",
+    "wrangler": "4.176.0"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.10.0"
+  },
+  "license": "MIT"
+}

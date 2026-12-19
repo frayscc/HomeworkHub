@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>登录 · 今日作业</title>
+  <link rel="preload" href="/fonts/LXGWWenKai-UI.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css?v=__APP_VERSION__">
+  <script>(function () { var t = localStorage.getItem("hh-theme"); if (t) document.documentElement.dataset.theme = t; })();</script>
+  <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js?v=__APP_VERSION__", { updateViaCache: "none" }).catch(function () {});</script>
+</head>
+<body class="paper login-shell">
+  <div class="login-card">
+    <aside class="login-aside">
+      <div class="a-mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v15H5.5A1.5 1.5 0 0 0 4 20.5z"/><path d="M20 5.5A1.5 1.5 0 0 0 18.5 4H13v15h5.5A1.5 1.5 0 0 1 20 20.5z"/></svg>
+      </div>
+      <div>
+        <div class="a-kicker">今日事 · 今日毕</div>
+        <div class="a-title">每日作业<br>通知系统</div>
+      </div>
+      <div class="a-foot">登记各科作业，实时同步到班级大屏，<br>支持向企业微信群和 QQ 群发送文字通知。</div>
+    </aside>
+
+    <section class="login-form">
+      <div class="lf-head">
+        <h1>登录</h1>
+        <button class="theme-toggle" id="theme-toggle" type="button" title="切换亮/暗">
+          <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+          <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.5M12 19.5V22M4.2 4.2l1.8 1.8M18 18l1.8 1.8M2 12h2.5M19.5 12H22M4.2 19.8 6 18M18 6l1.8-1.8"/></svg>
+        </button>
+      </div>
+      <div class="lf-sub">管理员可进入后台，录入账号可登记今日作业。</div>
+      <form id="login-form">
+        <div class="field">
+          <label for="username">用户名</label>
+          <input id="username" class="text-input" type="text" autocomplete="username" placeholder="请输入用户名" autofocus>
+        </div>
+        <div class="field">
+          <label for="password">密码</label>
+          <input id="password" class="text-input" type="password" autocomplete="current-password" placeholder="请输入密码">
+        </div>
+        <button class="btn primary" id="login-btn" type="submit">登录</button>
+        <a class="btn ghost back" href="/">返回今日作业看板</a>
+        <div class="login-status" id="login-status"></div>
+      </form>
+    </section>
+  </div>
+
+  <script>
+    const themeToggle = document.getElementById("theme-toggle");
+    themeToggle.addEventListener("click", () => {
+      const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      document.documentElement.dataset.theme = next;
+      localStorage.setItem("hh-theme", next);
+    });
+
+    const form = document.getElementById("login-form");
+    const statusEl = document.getElementById("login-status");
+    const loginBtn = document.getElementById("login-btn");
+    const params = new URLSearchParams(location.search);
+    const next = params.get("next") || "";
+
+    function safeNext(user) {
+      if (next.startsWith("/") && !next.startsWith("//")) return next;
+      return user.role === "classroom" ? "/classroom.html" : "/admin.html";
+    }
+
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      loginBtn.disabled = true;
+      statusEl.className = "login-status";
+      statusEl.textContent = "正在登录…";
+      try {
+        const res = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            username: document.getElementById("username").value.trim(),
+            password: document.getElementById("password").value
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          if (res.status === 429 && data.error) throw new Error(data.error);
+          throw new Error("请检查用户名和密码");
+        }
+        statusEl.className = "login-status good";
+        statusEl.textContent = "登录成功，正在跳转…";
+        location.href = data.user.mustChangePassword ? "/change-password.html" : safeNext(data.user);
+      } catch (error) {
+        statusEl.className = "login-status bad";
+        statusEl.textContent = "登录失败：" + (error.message || "请检查用户名和密码");
+        loginBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

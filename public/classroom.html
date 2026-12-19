@@ -1,0 +1,804 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>作业登记台</title>
+  <link rel="preload" href="/fonts/LXGWWenKai-UI.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css?v=__APP_VERSION__">
+  <script defer src="/workspace-clock.js?v=__APP_VERSION__"></script>
+  <script src="/board-tools.js?v=__APP_VERSION__"></script>
+  <script src="/screen-fit.js?v=__APP_VERSION__"></script>
+  <script>(function () { var t = localStorage.getItem("hh-theme"); if (t) document.documentElement.dataset.theme = t; })();</script>
+  <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js?v=__APP_VERSION__", { updateViaCache: "none" }).catch(function () {});</script>
+</head>
+<body class="paper page classroom-page">
+  <header class="topbar classroom-header">
+    <div class="classroom-heading">
+      <h1><span id="brand-name">班级</span><span class="title-divider">·</span><span id="workspace-title">作业登记</span></h1>
+      <time class="workspace-clock" aria-label="当前时间">--:--</time>
+    </div>
+    <div class="classroom-center">
+      <button class="btn primary" id="due-summary-btn" type="button" aria-haspopup="dialog" aria-expanded="false">今日要交</button>
+      <div class="date-wrap">
+        <button class="date-trigger" id="date-trigger" type="button" aria-haspopup="dialog" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9h18M8 2.5v4M16 2.5v4"/></svg>
+          <span id="date-display">—</span>
+          <svg class="chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <div class="cal-pop hidden" id="cal-pop" role="dialog" aria-label="选择日期">
+          <div class="cal-head">
+            <button class="cal-nav" id="cal-prev" type="button" aria-label="上一月">‹</button>
+            <div class="cal-title" id="cal-title"></div>
+            <button class="cal-nav" id="cal-next" type="button" aria-label="下一月">›</button>
+          </div>
+          <div class="cal-weekdays"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span class="we">六</span><span class="we">日</span></div>
+          <div class="cal-grid" id="cal-grid"></div>
+          <div class="cal-foot"><button class="cal-today-link" id="cal-today" type="button">回到今天</button></div>
+        </div>
+      </div>
+      <button class="btn" id="today-btn" type="button">回到今天</button>
+      <span class="readonly-badge hidden" id="readonly-badge">历史记录 · 只读，仅供参考核对</span>
+    </div>
+    <div class="tools">
+      <span class="pill good" id="status"><span class="dot"></span>正在连接…</span>
+      <a class="btn ghost sm hidden" id="admin-link" href="/admin.html">管理后台</a>
+      <a class="btn ghost sm hidden" id="password-link" href="/change-password.html">修改密码</a>
+      <button class="btn ghost sm hidden" id="logout-btn" type="button">退出登录</button>
+      <button class="theme-toggle" id="theme-toggle" type="button" title="切换亮/暗">
+        <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.5M12 19.5V22M4.2 4.2l1.8 1.8M18 18l1.8 1.8M2 12h2.5M19.5 12H22M4.2 19.8 6 18M18 6l1.8-1.8"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="board">
+    <section class="grid" id="grid"></section>
+  </main>
+
+  <div class="due-modal hidden" id="due-modal" role="dialog" aria-modal="true" aria-labelledby="due-modal-title">
+    <button class="due-modal-backdrop" type="button" aria-label="关闭今日要交"></button>
+    <section class="due-modal-panel" tabindex="-1">
+      <div class="due-modal-head">
+        <div>
+          <div class="kicker">收作业参考</div>
+          <h2 id="due-modal-title">今日要交</h2>
+          <div class="due-modal-sub" id="due-modal-sub"></div>
+        </div>
+        <button class="item-icon-btn due-modal-close" type="button" aria-label="关闭今日要交">×</button>
+      </div>
+      <div class="due-summary-content" id="due-summary-content"></div>
+    </section>
+  </div>
+
+  <script src="/subject-lock.js?v=__APP_VERSION__"></script>
+  <script>
+    const SUBJECT_EN = { "语文": "Chinese", "数学": "Math", "英语": "English", "物理": "Physics", "化学": "Chemistry", "历史": "History", "道法": "Civics", "生物": "Biology", "地理": "Geography", "政治": "Politics" };
+    const WEEK_CN = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+    const TXT = {
+      connected: "已连接服务器", realtime: "实时连接中", retry: "连接断开，正在重试", failed: "连接服务器失败",
+      saving: "正在保存…", saved: "已同步到服务器", offline: "离线暂存，恢复网络后会继续同步", unauthorized: "登录已失效，请重新登录"
+    };
+
+    const classOverride = new URLSearchParams(location.search).get("class");
+    const cq = classOverride ? `?class=${encodeURIComponent(classOverride)}` : "";
+    const cqAmp = classOverride ? `&class=${encodeURIComponent(classOverride)}` : "";
+
+    const state = {
+      subjects: [], days: {}, class: null, user: null, selected: "", today: "", timezone: "",
+      appVersion: "", pendingVersion: "", calY: 0, calM: 0, saveTimer: null,
+      saveInFlight: null, dirty: false, editRevision: null, editBaseEntries: {}, editBaseItems: [],
+      renderTimer: null, updateTimer: null, dueOpen: false, dueItems: [], dueDate: "", dueLoading: false
+    };
+    const grid = document.getElementById("grid");
+    const statusEl = document.getElementById("status");
+    const calPop = document.getElementById("cal-pop");
+    const calGrid = document.getElementById("cal-grid");
+    const calTitle = document.getElementById("cal-title");
+    const trigger = document.getElementById("date-trigger");
+    const readonlyBadge = document.getElementById("readonly-badge");
+    const dueModal = document.getElementById("due-modal");
+    const dueSummaryButton = document.getElementById("due-summary-btn");
+    const dueSummaryContent = document.getElementById("due-summary-content");
+
+    function pad(n) { return String(n).padStart(2, "0"); }
+    function todayStr() { if (state.today) return state.today; const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+    function parse(s) { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); }
+    function ymd(d) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+    function displayCN(s) { const [y, m, d] = s.split("-").map(Number); return `${y} 年 ${m} 月 ${d} 日`; }
+    function esc(v) { return String(v ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+    function isToday(d) { return d === todayStr(); }
+    function isClassroom() { return state.user && state.user.role === "classroom"; }
+    function isEditable(d) { return !isClassroom() || d === todayStr(); }
+    function dayHasContent(d) {
+      const e = state.days[d] && state.days[d].entries;
+      return Boolean(e && Object.values(e).some(v => String(v || "").trim() && v !== "无" && v !== "—"));
+    }
+    function setStatus(text, kind) { statusEl.innerHTML = `<span class="dot"></span>${esc(text)}`; statusEl.className = "pill " + (kind || ""); }
+    const cloneEntries = entries => JSON.parse(JSON.stringify(entries || {}));
+    const cloneItems = items => JSON.parse(JSON.stringify(items || []));
+    const currentClassId = () => state.class?.id || state.user?.classId || classOverride || "default";
+    const draftKey = (classId, date) => `homework-draft:v2:${classId}:${date}`;
+    const calendarSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9h18M8 2.5v4M16 2.5v4"/></svg>';
+
+    function fallbackItems(day) {
+      const items = [];
+      for (const subject of state.subjects) {
+        String(day?.entries?.[subject] || "").replace(/\r/g, "").split("\n").map(x => x.trim()).filter(x => x && x !== "无" && x !== "—")
+          .forEach((content, sortOrder) => items.push({ id: crypto.randomUUID(), subject, content, dueDate: null, sortOrder }));
+      }
+      return items;
+    }
+    function itemsForDay(day) { return Array.isArray(day?.items) ? cloneItems(day.items) : fallbackItems(day); }
+    function entriesFromItems(items) {
+      const grouped = Object.fromEntries(state.subjects.map(subject => [subject, []]));
+      for (const item of items) if (grouped[item.subject] && item.content.trim()) grouped[item.subject].push(item.content.trim());
+      return Object.fromEntries(state.subjects.map(subject => [subject, grouped[subject].join("\n")]));
+    }
+    function addDays(date, count) { const d = new Date(`${date}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + count); return d.toISOString().slice(0, 10); }
+    function dueLabel(assignedDate, dueDate) {
+      if (!dueDate) return "";
+      const diff = Math.round((Date.parse(`${dueDate}T00:00:00Z`) - Date.parse(`${assignedDate}T00:00:00Z`)) / 86400000);
+      if (diff === 1) return "明";
+      if (diff === 2) return "后";
+      const d = new Date(`${dueDate}T00:00:00Z`);
+      const week = WEEK_CN[d.getUTCDay()];
+      return week;
+    }
+    function assignedLabel(date, dueDate) {
+      const diff = Math.round((Date.parse(`${dueDate}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86400000);
+      if (diff === 1) return "昨日布置";
+      const [, month, day] = date.split("-").map(Number);
+      return `${month}月${day}日布置`;
+    }
+
+    function observeAppVersion(version) {
+      if (!version) return;
+      if (!state.appVersion) { state.appVersion = version; return; }
+      if (version === state.appVersion) return;
+      state.pendingVersion = version;
+      scheduleSafeReload();
+    }
+    function scheduleSafeReload() {
+      if (state.updateTimer) return;
+      state.updateTimer = setTimeout(async () => {
+        state.updateTimer = null;
+        await flushPendingSave();
+        if (state.dirty || state.saveInFlight) { scheduleSafeReload(); return; }
+        location.reload();
+      }, 1200);
+    }
+    async function checkAppVersion() {
+      try {
+        const res = await fetch("/api/meta", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        observeAppVersion(data.appVersion);
+        BoardColors.apply(state.class?.boardTheme, data.today);
+        if (state.subjectLocks && data.today !== state.subjectLocks.date && !state.dirty && !state.saveInFlight) {
+          await loadState();
+        }
+      } catch {}
+    }
+
+    document.getElementById("theme-toggle").addEventListener("click", () => {
+      const n = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      document.documentElement.dataset.theme = n; localStorage.setItem("hh-theme", n);
+    });
+
+    const screenFit = HomeworkScreenFit.create({ grid, state, board: document.querySelector(".board"), autosize });
+
+    async function unlockMaintenanceFromFragment() {
+      const prefix = "#maintenance=";
+      if (!location.hash.startsWith(prefix)) return;
+      let key = "";
+      try { key = decodeURIComponent(location.hash.slice(prefix.length)); } catch {}
+      history.replaceState(null, "", location.pathname + location.search);
+      if (!key) return;
+      const res = await fetch("/api/classroom/maintenance", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key })
+      });
+      if (!res.ok) alert("维护入口验证失败");
+    }
+
+    async function loadMe() {
+      await unlockMaintenanceFromFragment();
+      const res = await fetch("/api/auth/me");
+      const data = await res.json();
+      if (!data.user) { location.href = "/login.html?next=/classroom.html"; return; }
+      state.user = data.user;
+      if (state.user.role === "admin" || state.user.role === "teacher") {
+        document.getElementById("admin-link").classList.remove("hidden");
+        document.getElementById("password-link").classList.remove("hidden");
+        document.getElementById("logout-btn").classList.remove("hidden");
+      } else if (state.user.maintenanceUnlocked) {
+        document.getElementById("password-link").classList.remove("hidden");
+        document.getElementById("logout-btn").classList.remove("hidden");
+      }
+    }
+
+    function autosize(t) { t.style.height = "auto"; t.style.height = Math.max(42, t.scrollHeight) + "px"; }
+    function resetEditBase() {
+      const day = state.days[state.selected] || { entries: {}, updatedAt: null };
+      state.editRevision = day.updatedAt || null;
+      state.editBaseEntries = cloneEntries(day.entries);
+      state.editBaseItems = itemsForDay(day);
+      state.dirty = false;
+    }
+    function updateDueButton(row) {
+      const button = row.querySelector(".due-btn");
+      const label = dueLabel(state.selected, row.dataset.dueDate);
+      button.classList.toggle("has-due", Boolean(label));
+      button.innerHTML = label ? `<span>${esc(label)}</span>` : calendarSvg;
+      button.title = row.dataset.dueDate ? `上交日期：${row.dataset.dueDate}` : "设置上交日期";
+      button.setAttribute("aria-label", button.title);
+    }
+    function createItemRow(subject, item = {}) {
+      const row = document.createElement("div");
+      row.className = "homework-item-row";
+      row.dataset.id = item.id || crypto.randomUUID();
+      row.dataset.subject = subject;
+      row.dataset.dueDate = item.dueDate || "";
+      row.innerHTML = `<textarea class="homework-item-input" rows="1" maxlength="1000" placeholder="填写一项${esc(subject)}作业"></textarea><button class="due-btn" type="button"></button><button class="item-icon-btn" type="button" title="删除此项" aria-label="删除此项">×</button>`;
+      const input = row.querySelector("textarea"); input.value = item.content || "";
+      input.addEventListener("input", () => { autosize(input); queueSave(); });
+      input.addEventListener("keydown", event => {
+        if (event.key === "Enter" && !event.isComposing) {
+          event.preventDefault(); const next = createItemRow(subject); row.after(next); next.querySelector("textarea").focus(); queueSave();
+        } else if (event.key === "Backspace" && !input.value && !event.isComposing) {
+          const rows = subjectRows(subject);
+          if (rows.length <= 1) return;
+          event.preventDefault();
+          const adjacent = rows[rows.indexOf(row) - 1] || rows[1];
+          row.remove();
+          adjacent.querySelector("textarea").focus();
+          queueSave();
+        }
+      });
+      input.addEventListener("paste", event => {
+        const lines = event.clipboardData.getData("text").replace(/\r/g, "").split("\n").filter(line => line.trim());
+        if (lines.length <= 1) return;
+        event.preventDefault(); input.value = lines.shift().trim(); autosize(input);
+        let cursor = row;
+        for (const content of lines) { const next = createItemRow(subject, { content: content.trim() }); cursor.after(next); cursor = next; }
+        cursor.querySelector("textarea").focus(); queueSave();
+      });
+      row.querySelector(".due-btn").addEventListener("click", event => { event.stopPropagation(); openDuePopover(row); });
+      row.querySelector(".item-icon-btn").addEventListener("click", () => {
+        if (row.dataset.dueDate && !confirm("此项已设置上交日期，确定删除吗？")) return;
+        const parent = row.parentElement; row.remove();
+        if (!subjectRows(subject).length) parent.prepend(createItemRow(subject));
+        queueSave();
+      });
+      updateDueButton(row); requestAnimationFrame(() => { autosize(input); screenFit.schedule(); }); return row;
+    }
+
+    function subjectRows(subject) {
+      return [...grid.querySelectorAll(".homework-item-row")].filter(row => row.dataset.subject === subject);
+    }
+
+    function receiveSubjectLocks(next) {
+      if (!next || JSON.stringify(state.subjectLocks) === JSON.stringify(next)) return;
+      const draft = state.dirty || state.saveInFlight ? collectItems() : null;
+      state.subjectLocks = next;
+      if (state.selected === next.date) {
+        const day = state.days[state.selected] || {};
+        const items = HomeworkSubjectLock.replaceItems(draft || itemsForDay(day), next, state.selected);
+        state.days[state.selected] = { ...day, entries: entriesFromItems(items), items };
+        render(true);
+      }
+    }
+    function lockButton(subject) {
+      const locks = state.subjectLocks;
+      if (locks?.date !== state.selected) return null;
+      const locked = locks.locked.includes(subject);
+      if (!locked && !locks.configured.includes(subject)) return subjectLockIndicator(subject, "unset");
+      const classId = currentClassId();
+      const date = state.selected;
+      return HomeworkSubjectLock.button({
+        action: locked ? "unlock" : "lock", subject, label: locked ? "已锁定 · 解锁" : "锁定",
+        date, query: cq, before: flushPendingSave,
+        isCurrent: () => currentClassId() === classId && state.selected === date,
+        onError: error => setStatus(error, "bad"),
+        done: next => { if (currentClassId() === classId) receiveSubjectLocks(next); }
+      });
+    }
+
+    function render(force = false) {
+      if (state.class && state.class.name) document.getElementById("brand-name").textContent = state.class.name;
+      const active = document.activeElement;
+      if (!force && active && active.tagName === "TEXTAREA" && grid.contains(active)) return;
+
+      const editable = isEditable(state.selected);
+      const past = !isToday(state.selected);
+      readonlyBadge.classList.toggle("hidden", editable);
+      document.getElementById("workspace-title").textContent = editable ? "作业登记" : "作业记录";
+      document.getElementById("date-display").textContent = displayCN(state.selected);
+
+      const day = state.days[state.selected] || {};
+      const items = HomeworkSubjectLock.replaceItems(itemsForDay(day), state.subjectLocks, state.selected);
+      grid.innerHTML = "";
+      for (const name of state.subjects) {
+        const card = document.createElement("article");
+        const locked = state.subjectLocks?.date === state.selected && state.subjectLocks.locked.includes(name);
+        card.className = "card" + (editable && !locked ? "" : " readonly-card");
+        const top = `<div class="c-top"><span class="c-pill">${HomeworkDisplay.icon(name)}${esc(name)}</span><span class="c-en">${esc(SUBJECT_EN[name] || "")}</span></div>`;
+        const subjectItems = items.filter(item => item.subject === name).sort((a, b) => a.sortOrder - b.sortOrder);
+        if (editable && !locked) {
+          card.innerHTML = top;
+          const container = document.createElement("div"); container.className = "homework-items";
+          for (const item of subjectItems.length ? subjectItems : [{}]) container.appendChild(createItemRow(name, item));
+          const add = document.createElement("button"); add.type = "button"; add.className = "add-homework-item"; add.textContent = "＋ 添加一项";
+          add.setAttribute("aria-label", `添加一项${name}作业`); add.title = `添加一项${name}作业`;
+          add.addEventListener("click", () => {
+            const row = createItemRow(name);
+            (subjectRows(name).at(-1)?.parentElement || container).appendChild(row); HomeworkDisplay.numberRows(grid);
+            row.querySelector("textarea").focus();
+          });
+          card.append(container, add);
+        } else {
+          const body = !subjectItems.length
+            ? `<div class="c-content empty"><span class="empty-note">无作业</span></div>`
+            : `<div class="c-content">${subjectItems.map((item, index) => `<div class="li" data-number="${HomeworkDisplay.marker(item.content, index)}"><span>${esc(item.content)}${item.dueDate ? `<span class="due-tag" title="${esc(item.dueDate)}上交">${esc(dueLabel(state.selected, item.dueDate))}</span>` : ""}</span></div>`).join("")}</div>`;
+          card.innerHTML = top + body;
+        }
+        const button = editable ? lockButton(name) : null;
+        if (button) card.querySelector(".c-top").append(button);
+        grid.appendChild(card);
+      }
+      HomeworkDisplay.numberRows(grid);
+      screenFit.schedule();
+    }
+    function queueRender() { clearTimeout(state.renderTimer); state.renderTimer = setTimeout(render, 120); }
+
+    function collectItems() {
+      const items = [];
+      for (const subject of state.subjects) {
+        let sortOrder = 0;
+        grid.querySelectorAll(".homework-item-row").forEach(row => {
+          if (row.dataset.subject !== subject) return;
+          const content = row.querySelector("textarea").value.trim();
+          if (!content || content === "无" || content === "—") return;
+          items.push({ id: row.dataset.id, subject, content, dueDate: row.dataset.dueDate || null, sortOrder: sortOrder++ });
+        });
+      }
+      return HomeworkSubjectLock.replaceItems(items, state.subjectLocks, state.selected);
+    }
+    const duePopover = document.createElement("div");
+    duePopover.className = "due-popover hidden";
+    duePopover.innerHTML = `<div class="due-popover-title">设置上交日期</div><div class="due-quick"><button type="button" data-offset="1">明天</button><button type="button" data-offset="2">后天</button></div><div class="due-custom"><input class="text-input" type="date"><button class="btn sm" type="button" data-custom="1">确定</button></div><button class="due-clear" type="button">清除上交日期</button>`;
+    document.body.appendChild(duePopover);
+    let dueTarget = null;
+    function closeDuePopover() {
+      if (dueTarget) screenFit.schedule();
+      duePopover.classList.add("hidden"); dueTarget = null;
+    }
+    function setTargetDueDate(date) {
+      if (!dueTarget) return;
+      dueTarget.dataset.dueDate = date || ""; updateDueButton(dueTarget); closeDuePopover(); screenFit.schedule(); queueSave();
+    }
+    function openDuePopover(row) {
+      dueTarget = row;
+      const input = duePopover.querySelector('input[type="date"]');
+      input.min = addDays(state.selected, 1); input.value = row.dataset.dueDate || input.min;
+      duePopover.classList.remove("hidden");
+      const rect = row.querySelector(".due-btn").getBoundingClientRect();
+      const left = Math.max(12, Math.min(window.innerWidth - 272, rect.right - 260));
+      const top = Math.min(window.innerHeight - 210, rect.bottom + 8);
+      duePopover.style.left = `${left}px`; duePopover.style.top = `${Math.max(12, top)}px`;
+    }
+    duePopover.querySelectorAll("[data-offset]").forEach(button => button.addEventListener("click", () => setTargetDueDate(addDays(state.selected, Number(button.dataset.offset)))));
+    duePopover.querySelector("[data-custom]").addEventListener("click", () => {
+      const input = duePopover.querySelector('input[type="date"]');
+      if (!input.value || input.value <= state.selected) {
+        input.setCustomValidity("上交日期必须晚于作业日期"); input.reportValidity(); return;
+      }
+      input.setCustomValidity(""); setTargetDueDate(input.value);
+    });
+    duePopover.querySelector('input[type="date"]').addEventListener("input", event => event.currentTarget.setCustomValidity(""));
+    duePopover.querySelector(".due-clear").addEventListener("click", () => setTargetDueDate(""));
+    document.addEventListener("click", event => { if (!duePopover.classList.contains("hidden") && !duePopover.contains(event.target) && !event.target.closest(".due-btn")) closeDuePopover(); });
+
+    function currentSnapshot() {
+      const items = collectItems();
+      return {
+        classId: currentClassId(), date: state.selected, subjects: [...state.subjects],
+        items, entries: entriesFromItems(items), revision: state.editRevision,
+        baseEntries: cloneEntries(state.editBaseEntries), baseItems: cloneItems(state.editBaseItems)
+      };
+    }
+    function persistDraft(snapshot) {
+      try {
+        localStorage.setItem(draftKey(snapshot.classId, snapshot.date), JSON.stringify(snapshot));
+        state.noLocalDraft = false;
+      } catch { state.noLocalDraft = true; }
+    }
+    function clearDraft(snapshot) {
+      try { localStorage.removeItem(draftKey(snapshot.classId, snapshot.date)); }
+      catch { /* Browser storage can be disabled while server saves still work. */ }
+    }
+    function applySavedEntries(snapshot, savedItems) {
+      if (currentClassId() !== snapshot.classId || state.selected !== snapshot.date) return;
+      const savedBySlot = new Map(savedItems.map(item => [`${item.subject}\u0000${item.sortOrder}`, item]));
+      for (const subject of state.subjects) {
+        let order = 0;
+        grid.querySelectorAll(".homework-item-row").forEach(row => {
+          if (row.dataset.subject !== subject || !row.querySelector("textarea").value.trim()) return;
+          const sent = snapshot.items.find(item => item.subject === subject && item.sortOrder === order);
+          const saved = savedBySlot.get(`${subject}\u0000${order}`);
+          if (sent && saved && row.querySelector("textarea").value.trim() === sent.content) {
+            row.dataset.id = saved.id;
+            if (row.dataset.dueDate === (sent.dueDate || "")) {
+              row.dataset.dueDate = saved.dueDate || ""; updateDueButton(row);
+            }
+          }
+          order += 1;
+        });
+      }
+    }
+    async function forceOrAcceptConflict(snapshot, data) {
+      const names = (data.conflicts || []).join("、") || "当前日期";
+      const overwrite = confirm(`${names} 已被其他设备修改。\n\n确定：保留本机内容并覆盖服务器\n取消：采用服务器最新内容`);
+      if (!overwrite) {
+        state.days[snapshot.date] = data.current || { entries: {}, updatedAt: null };
+        clearDraft(snapshot);
+        if (currentClassId() === snapshot.classId && state.selected === snapshot.date) { resetEditBase(); render(true); }
+        setStatus("已采用服务器最新内容", "good");
+        return true;
+      }
+      const res = await fetch(`/api/day${cq}`, {
+        method: "PUT", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ date: snapshot.date, subjects: snapshot.subjects, items: snapshot.items })
+      });
+      if (!res.ok) return false;
+      const saved = await res.json();
+      state.days[snapshot.date] = { entries: saved.entries || snapshot.entries, items: saved.items || snapshot.items, updatedAt: saved.updatedAt || null };
+      if (state.dirty) {
+        state.editRevision = saved.updatedAt;
+        state.editBaseEntries = cloneEntries(saved.entries);
+        state.editBaseItems = cloneItems(saved.items);
+        persistDraft(currentSnapshot());
+        return true;
+      }
+      clearDraft(snapshot);
+      if (currentClassId() === snapshot.classId && state.selected === snapshot.date) { resetEditBase(); render(true); }
+      setStatus(TXT.saved, "good");
+      return true;
+    }
+    async function saveSnapshot(snapshot) {
+      persistDraft(snapshot);
+      try {
+        const res = await fetch(`/api/day${cq}`, {
+          method: "PUT", headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            date: snapshot.date, subjects: snapshot.subjects, entries: snapshot.entries,
+            items: snapshot.items, revision: snapshot.revision,
+            baseEntries: snapshot.baseEntries, baseItems: snapshot.baseItems
+          })
+        });
+        if (res.status === 401) {
+          setStatus(TXT.unauthorized, "bad");
+          setTimeout(() => location.href = "/login.html?next=/classroom.html", 900);
+          return false;
+        }
+        const data = await res.json().catch(() => {
+          if (res.ok) throw new Error("missing save response");
+          return {};
+        });
+        if (res.status === 423) {
+          receiveSubjectLocks(data.subjectLocks);
+          state.dirty = true;
+          setStatus("已锁定学科保留服务器内容", "bad");
+          return false;
+        }
+        if (res.status === 409 && data.current) {
+          if (state.dirty) return false;
+          return await forceOrAcceptConflict(snapshot, data);
+        }
+        const reason = homeworkSaveError(res.status, data.error);
+        if (reason) {
+          state.saveBlocked = !state.dirty;
+          const message = reason + (state.noLocalDraft ? "，本地存储不可用，请勿关闭页面" : "，草稿已保留");
+          setStatus(message, "bad");
+          return false;
+        }
+        if (!res.ok) throw new Error(data.error || "save failed");
+        const savedEntries = data.entries || snapshot.entries;
+        const savedItems = data.items || snapshot.items;
+        state.days[snapshot.date] = { entries: savedEntries, items: savedItems, updatedAt: data.updatedAt || null };
+        applySavedEntries(snapshot, savedItems);
+        if (currentClassId() === snapshot.classId && state.selected === snapshot.date) {
+          state.editRevision = data.updatedAt || null;
+          state.editBaseEntries = cloneEntries(savedEntries);
+          state.editBaseItems = cloneItems(savedItems);
+        }
+        if (!state.dirty) clearDraft(snapshot);
+        else persistDraft(currentSnapshot());
+        if (!state.dirty) setStatus(TXT.saved, "good");
+        return true;
+      } catch {
+        state.dirty = true;
+        setStatus(state.noLocalDraft ? "保存失败，无法保留本地草稿，请勿关闭页面" : TXT.offline, "bad");
+        return false;
+      }
+    }
+    async function flushPendingSave() {
+      clearTimeout(state.saveTimer); state.saveTimer = null;
+      while (state.saveInFlight) await state.saveInFlight;
+      if (state.saveBlocked && state.dirty) return false;
+      if (!state.dirty || !isEditable(state.selected)) return true;
+      const snapshot = currentSnapshot();
+      state.dirty = false;
+      state.saveInFlight = saveSnapshot(snapshot);
+      const ok = await state.saveInFlight;
+      state.saveInFlight = null;
+      if (!ok) state.dirty = true;
+      if (state.dirty && !state.saveBlocked && !state.saveTimer) state.saveTimer = setTimeout(() => { state.saveTimer = null; flushPendingSave(); }, ok ? 200 : 2000);
+      return ok && !state.dirty;
+    }
+    function queueSave() {
+      state.saveBlocked = false;
+      HomeworkDisplay.numberRows(grid);
+      if (!isEditable(state.selected)) return;
+      screenFit.schedule();
+      state.dirty = true;
+      setStatus(TXT.saving);
+      persistDraft(currentSnapshot());
+      clearTimeout(state.saveTimer);
+      state.saveTimer = setTimeout(() => { state.saveTimer = null; flushPendingSave(); }, 450);
+    }
+    function setDueSummaryLayout(grouped) {
+      const groups = [...grouped.values()];
+      const items = groups.flat();
+      const lengths = items.map(item => Array.from(String(item.content || "")).length);
+      const totalChars = lengths.reduce((sum, length) => sum + length, 0);
+      const longest = Math.max(0, ...lengths);
+      const groupCount = groups.length;
+      const density = items.length <= 4 && totalChars <= 180 ? "roomy"
+        : items.length >= 12 || totalChars > 760 || longest > 220 ? "dense"
+        : items.length >= 9 || totalChars > 440 || longest > 130 ? "compact" : "normal";
+      const columns = groupCount >= 5 && longest <= 220 ? 3 : groupCount >= 3 ? 2 : 1;
+      dueSummaryContent.dataset.density = density;
+      dueSummaryContent.style.setProperty("--due-columns", columns);
+    }
+    function renderDueSummary() {
+      const count = state.dueItems.length;
+      dueSummaryButton.textContent = state.dueLoading ? "正在汇总…" : `今日要交${count ? ` · ${count}` : ""}`;
+      dueSummaryButton.disabled = state.dueLoading;
+      document.getElementById("due-modal-sub").textContent = state.dueDate ? `${displayCN(state.dueDate)} · 共 ${count} 项` : "正在读取…";
+      if (state.dueLoading) {
+        dueSummaryContent.innerHTML = '<div class="due-summary-state"><span class="due-summary-spinner"></span>正在汇总需要上交的作业…</div>';
+        return;
+      }
+      if (!count) {
+        dueSummaryContent.innerHTML = '<div class="due-summary-empty"><strong>今天没有需要上交的作业</strong><span>在作业行尾设置上交日期后，会自动出现在这里。</span></div>';
+        return;
+      }
+      const grouped = new Map();
+      for (const item of state.dueItems) {
+        if (!grouped.has(item.subject)) grouped.set(item.subject, []);
+        grouped.get(item.subject).push(item);
+      }
+      setDueSummaryLayout(grouped);
+      dueSummaryContent.innerHTML = [...grouped].map(([subject, items]) => `
+        <section class="due-summary-group">
+          <div class="due-summary-subject"><span class="c-pill">${HomeworkDisplay.icon(subject)}${esc(subject)}</span><span>${items.length} 项</span></div>
+          <div class="due-summary-list">${items.map((item, index) => `
+            <div class="due-summary-item"><span class="due-summary-marker" aria-hidden="true">${HomeworkDisplay.marker(item.content, index)}</span><div><strong>${esc(item.content)}</strong><span>${esc(assignedLabel(item.assignedDate, state.dueDate))}</span></div></div>`).join("")}
+          </div>
+        </section>`).join("");
+    }
+    async function loadDueSummary() {
+      if (state.dueLoading) return;
+      state.dueLoading = true; renderDueSummary();
+      let failed = false;
+      try {
+        const res = await fetch(`/api/due-items${cq}`, { cache: "no-store" });
+        if (res.status === 401 || res.status === 403) { location.href = "/login.html?next=/classroom.html"; return; }
+        if (!res.ok) throw new Error("due items");
+        const data = await res.json();
+        state.today = data.today || state.today;
+        state.dueDate = data.date || state.today;
+        state.dueItems = data.items || [];
+        observeAppVersion(data.appVersion);
+      } catch {
+        failed = true;
+        document.getElementById("due-modal-sub").textContent = "读取失败";
+        dueSummaryContent.innerHTML = '<div class="due-summary-empty"><strong>暂时无法读取</strong><span>请检查网络连接后重试。</span><button class="btn sm" type="button" data-due-retry>重新加载</button></div>';
+      } finally {
+        state.dueLoading = false;
+        if (!failed) renderDueSummary();
+        else {
+          const count = state.dueItems.length;
+          dueSummaryButton.textContent = `今日要交${count ? ` · ${count}` : ""}`;
+          dueSummaryButton.disabled = false;
+        }
+      }
+    }
+    async function openDueSummary() {
+      closeCal(); closeDuePopover();
+      if (!await flushPendingSave()) return;
+      state.dueOpen = true;
+      dueModal.classList.remove("hidden");
+      dueSummaryButton.setAttribute("aria-expanded", "true");
+      document.body.classList.add("modal-open");
+      dueModal.querySelector(".due-modal-panel").focus();
+      await loadDueSummary();
+    }
+    function closeDueSummary() {
+      if (!state.dueOpen) return;
+      state.dueOpen = false;
+      dueModal.classList.add("hidden");
+      dueSummaryButton.setAttribute("aria-expanded", "false");
+      document.body.classList.remove("modal-open");
+      dueSummaryButton.focus();
+    }
+    dueSummaryButton.addEventListener("click", openDueSummary);
+    dueModal.querySelectorAll(".due-modal-backdrop, .due-modal-close").forEach(button => button.addEventListener("click", closeDueSummary));
+    dueSummaryContent.addEventListener("click", event => { if (event.target.closest("[data-due-retry]")) loadDueSummary(); });
+    function migrateLegacyDraft() {
+      try {
+        const raw = localStorage.getItem("homework-offline-draft");
+        if (!raw) return;
+        const draft = JSON.parse(raw);
+        if (draft.date && draft.entries) {
+          const upgraded = {
+            classId: currentClassId(), date: draft.date, subjects: draft.subjects || state.subjects,
+            entries: draft.entries, revision: state.days[draft.date]?.updatedAt || null,
+            items: fallbackItems({ entries: draft.entries }),
+            baseEntries: cloneEntries(state.days[draft.date]?.entries || {}),
+            baseItems: cloneItems(state.days[draft.date]?.items || [])
+          };
+          localStorage.setItem(draftKey(upgraded.classId, upgraded.date), JSON.stringify(upgraded));
+        }
+        localStorage.removeItem("homework-offline-draft");
+      } catch {}
+    }
+    function restoreDraft() {
+      try {
+        const raw = localStorage.getItem(draftKey(currentClassId(), state.selected));
+        if (!raw) return false;
+        const draft = JSON.parse(raw);
+        if (draft.classId !== currentClassId() || draft.date !== state.selected || (!draft.entries && !draft.items)) return false;
+        const serverDay = state.days[state.selected] || { entries: {}, items: [], updatedAt: null };
+        const draftItems = Array.isArray(draft.items) ? cloneItems(draft.items) : fallbackItems({ entries: draft.entries });
+        const draftEntries = draft.entries || entriesFromItems(draftItems);
+        state.days[state.selected] = { entries: cloneEntries(draftEntries), items: draftItems, updatedAt: serverDay.updatedAt };
+        state.editRevision = Object.hasOwn(draft, "revision") ? draft.revision : serverDay.updatedAt;
+        state.editBaseEntries = cloneEntries(draft.baseEntries || serverDay.entries);
+        state.editBaseItems = cloneItems(draft.baseItems || serverDay.items || []);
+        render(true);
+        state.dirty = true;
+        setStatus(TXT.saving);
+        state.saveTimer = setTimeout(() => { state.saveTimer = null; flushPendingSave(); }, 300);
+        return true;
+      } catch { return false; }
+    }
+
+    function openCal() { const dt = parse(state.selected); state.calY = dt.getFullYear(); state.calM = dt.getMonth(); renderCal(); calPop.classList.remove("hidden"); trigger.setAttribute("aria-expanded", "true"); }
+    function closeCal() { calPop.classList.add("hidden"); trigger.setAttribute("aria-expanded", "false"); }
+    function renderCal() {
+      const todayS = todayStr();
+      calTitle.textContent = `${state.calY} 年 ${state.calM + 1} 月`;
+      const first = new Date(state.calY, state.calM, 1);
+      const start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7));
+      calGrid.innerHTML = "";
+      for (let i = 0; i < 42; i++) {
+        const cell = new Date(start); cell.setDate(start.getDate() + i);
+        const ds = ymd(cell); const inMonth = cell.getMonth() === state.calM; const wd = cell.getDay();
+        const future = ds > todayS; const disabled = future && isClassroom();
+        const btn = document.createElement("button");
+        btn.type = "button"; btn.className = "cal-day"; btn.textContent = cell.getDate();
+        if (!inMonth) btn.classList.add("is-outside");
+        if ((wd === 0 || wd === 6) && inMonth) btn.classList.add("is-weekend");
+        if (ds === todayS) btn.classList.add("is-today");
+        if (ds === state.selected) btn.classList.add("is-selected");
+        if (dayHasContent(ds)) btn.classList.add("has-data");
+        if (disabled) { btn.classList.add("is-disabled"); btn.disabled = true; }
+        else btn.addEventListener("click", () => selectDate(ds));
+        calGrid.appendChild(btn);
+      }
+    }
+    async function selectDate(ds) {
+      closeCal(); closeDuePopover();
+      if (state.loadingDate) return;
+      state.loadingDate = grid.inert = true;
+      try {
+        if (!await flushPendingSave()) return;
+        if (!state.days[ds]) {
+          const res = await fetch(`/api/day?date=${encodeURIComponent(ds)}${cqAmp}`);
+          if (!res.ok) throw new Error();
+          const data = await res.json();
+          state.days[ds] = { entries: data.entries || {}, items: data.items || [], updatedAt: data.updatedAt || null };
+          observeAppVersion(data.appVersion);
+        }
+        state.selected = ds;
+        resetEditBase(); render(); restoreDraft();
+      } catch { setStatus("读取失败，已保留原日期", "bad"); }
+      finally { state.loadingDate = grid.inert = false; }
+    }
+    function goToday() { selectDate(todayStr()); }
+
+    trigger.addEventListener("click", () => calPop.classList.contains("hidden") ? openCal() : closeCal());
+    document.getElementById("cal-prev").addEventListener("click", () => { const d = new Date(state.calY, state.calM - 1, 1); state.calY = d.getFullYear(); state.calM = d.getMonth(); renderCal(); });
+    document.getElementById("cal-next").addEventListener("click", () => { const d = new Date(state.calY, state.calM + 1, 1); state.calY = d.getFullYear(); state.calM = d.getMonth(); renderCal(); });
+    document.getElementById("cal-today").addEventListener("click", goToday);
+    document.getElementById("today-btn").addEventListener("click", goToday);
+    document.getElementById("logout-btn").addEventListener("click", async () => {
+      const res = await fetch("/api/auth/logout", { method: "POST" });
+      if (res.ok) location.href = "/"; else alert("当前为教室固定登录模式，维护解锁后才能退出");
+    });
+    document.addEventListener("click", e => { if (!calPop.classList.contains("hidden") && !calPop.contains(e.target) && !trigger.contains(e.target)) closeCal(); });
+    document.addEventListener("keydown", e => { if (e.key === "Escape") { closeCal(); closeDuePopover(); closeDueSummary(); } });
+
+    async function loadState() {
+      const res = await fetch(`/api/state${cq}`);
+      if (!res.ok) throw new Error(TXT.failed);
+      const data = await res.json();
+      if (state.dirty || state.saveInFlight) return;
+      const followToday = !state.today || state.selected === state.today;
+      const changedDay = followToday && Boolean(data.today) && data.today !== state.selected;
+      state.today = data.today || state.today;
+      state.timezone = data.timezone || state.timezone;
+      observeAppVersion(data.appVersion);
+      if (followToday && state.today) state.selected = state.today;
+      state.tomorrow = data.tomorrow;
+      BoardColors.apply(data.class?.boardTheme, state.today);
+      state.subjects = data.subjects || [];
+      Object.assign(state.days, data.days || {});
+      state.subjectLocks = data.subjectLocks;
+      state.class = data.class || null;
+      resetEditBase(); render(changedDay); migrateLegacyDraft(); restoreDraft();
+      setStatus(TXT.connected, "good");
+    }
+    function connectEvents() {
+      const es = new EventSource(`/api/events${cq}`);
+      es.onopen = () => setStatus(TXT.realtime, "good");
+      es.onmessage = event => {
+        const payload = JSON.parse(event.data);
+        const update = payload.type === "state" ? payload.state : payload;
+        if (update.tomorrow) state.tomorrow = update.tomorrow;
+        BoardColors.apply(update.class?.boardTheme || state.class?.boardTheme, update.today || state.today);
+        if (payload.type === "class" && payload.class?.boardTheme) {
+          state.class = { ...state.class, ...payload.class };
+          return;
+        }
+        if (payload.type === "state") {
+          observeAppVersion(payload.state.appVersion);
+          state.today = payload.state.today || state.today;
+          state.subjects = payload.state.subjects || state.subjects;
+          Object.assign(state.days, payload.state.days || {});
+          receiveSubjectLocks(payload.state.subjectLocks);
+          state.class = payload.state.class || state.class;
+          if (!state.dirty && !state.saveInFlight) { resetEditBase(); queueRender(); }
+          if (state.dueOpen) loadDueSummary();
+        } else {
+          observeAppVersion(payload.appVersion);
+          state.today = payload.today || state.today;
+          if (payload.type === "day") {
+            screenFit.schedule();
+            const editingSameDay = state.selected === payload.date && (state.dirty || state.saveInFlight);
+            if (!editingSameDay) state.days[payload.date] = payload.day;
+            if (state.selected === payload.date && !editingSameDay) { resetEditBase(); queueRender(); }
+          } else if (payload.type === "subject-locks") {
+            receiveSubjectLocks(payload.subjectLocks);
+          } else if (payload.type === "subjects") {
+            if (state.dirty || state.saveInFlight) flushPendingSave().then(ok => { if (ok) loadState(); });
+            else { state.subjects = payload.subjects || state.subjects; queueRender(); }
+          } else if (payload.type === "class" && payload.class) {
+            state.class = { ...(state.class || {}), ...payload.class };
+          }
+          if (state.dueOpen) loadDueSummary();
+        }
+      };
+      es.onerror = () => setStatus(TXT.retry, "bad");
+    }
+
+    state.selected = todayStr();
+    loadMe().then(loadState).then(connectEvents).catch(() => setStatus(TXT.failed, "bad"));
+    setInterval(checkAppVersion, 60_000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) checkAppVersion(); });
+    window.addEventListener("pagehide", () => { if (state.dirty && isEditable(state.selected)) persistDraft(currentSnapshot()); });
+  </script>
+</body>
+</html>

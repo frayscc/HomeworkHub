@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>今日作业</title>
+  <link rel="preload" href="/fonts/LXGWWenKai-UI.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css?v=__APP_VERSION__">
+  <script defer src="/workspace-clock.js?v=__APP_VERSION__"></script>
+  <script src="/board-tools.js?v=__APP_VERSION__"></script>
+  <script src="/screen-fit.js?v=__APP_VERSION__"></script>
+  <script>(function () { var t = localStorage.getItem("hh-theme"); if (t) document.documentElement.dataset.theme = t; })();</script>
+  <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js?v=__APP_VERSION__", { updateViaCache: "none" }).catch(function () {});</script>
+</head>
+<body class="paper page">
+  <header class="topbar classroom-header">
+    <div class="classroom-heading">
+      <h1><span id="brand-name">班级</span><span class="title-divider">·</span><span id="workspace-title">今日作业</span></h1>
+      <time class="workspace-clock" aria-label="当前时间">--:--</time>
+    </div>
+    <div class="classroom-center">
+      <button class="btn primary" id="due-summary-btn" type="button" aria-haspopup="dialog" aria-expanded="false">今日要交</button>
+      <div class="date-wrap">
+        <button class="date-trigger" id="date-trigger" type="button" aria-haspopup="dialog" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9h18M8 2.5v4M16 2.5v4"/></svg>
+          <span id="date-display">—</span>
+          <svg class="chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <div class="cal-pop hidden" id="cal-pop" role="dialog" aria-label="选择日期">
+          <div class="cal-head">
+            <button class="cal-nav" id="cal-prev" type="button" aria-label="上一月">‹</button>
+            <div class="cal-title" id="cal-title"></div>
+            <button class="cal-nav" id="cal-next" type="button" aria-label="下一月">›</button>
+          </div>
+          <div class="cal-weekdays"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span class="we">六</span><span class="we">日</span></div>
+          <div class="cal-grid" id="cal-grid"></div>
+          <div class="cal-foot"><button class="cal-today-link" id="cal-today" type="button">回到今天</button></div>
+        </div>
+      </div>
+      <button class="btn" id="today-btn" type="button">回到今天</button>
+      <span class="readonly-badge hidden" id="readonly-badge">历史记录 · 只读，仅供参考核对</span>
+    </div>
+    <div class="tools">
+      <span class="pill good" id="status"><span class="dot"></span>正在连接…</span>
+      <button class="theme-toggle" id="theme-toggle" type="button" title="切换亮/暗">
+        <svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        <svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.5M12 19.5V22M4.2 4.2l1.8 1.8M18 18l1.8 1.8M2 12h2.5M19.5 12H22M4.2 19.8 6 18M18 6l1.8-1.8"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="board">
+    <section class="grid" id="grid"></section>
+  </main>
+
+  <div class="due-modal hidden" id="due-modal" role="dialog" aria-modal="true" aria-labelledby="due-modal-title">
+    <button class="due-modal-backdrop" type="button" aria-label="关闭今日要交"></button>
+    <section class="due-modal-panel" tabindex="-1">
+      <div class="due-modal-head">
+        <div>
+          <div class="kicker">收作业参考</div>
+          <h2 id="due-modal-title">今日要交</h2>
+          <div class="due-modal-sub" id="due-modal-sub"></div>
+        </div>
+        <button class="item-icon-btn due-modal-close" type="button" aria-label="关闭今日要交">×</button>
+      </div>
+      <div class="due-summary-content" id="due-summary-content"></div>
+    </section>
+  </div>
+
+  <script>
+    const SUBJECT_EN = { "语文": "Chinese", "数学": "Math", "英语": "English", "物理": "Physics", "化学": "Chemistry", "历史": "History", "道法": "Civics", "生物": "Biology", "地理": "Geography", "政治": "Politics" };
+    const TXT = { connected: "已连接服务器", realtime: "实时连接中", retry: "连接断开，正在重试", failed: "连接服务器失败" };
+
+    const slugMatch = location.pathname.match(/^\/c\/([^/]+)\/?$/);
+    const classSlug = slugMatch ? decodeURIComponent(slugMatch[1]) : "";
+    const cq = classSlug ? `?class=${encodeURIComponent(classSlug)}` : "";
+    const cqAmp = classSlug ? `&class=${encodeURIComponent(classSlug)}` : "";
+
+    const state = { subjects: [], days: {}, class: null, selected: "", today: "", timezone: "", appVersion: "", calY: 0, calM: 0, renderTimer: null, updateTimer: null, dueOpen: false, dueItems: [], dueDate: "", dueLoading: false };
+    const grid = document.getElementById("grid");
+    const statusEl = document.getElementById("status");
+    const calPop = document.getElementById("cal-pop");
+    const calGrid = document.getElementById("cal-grid");
+    const calTitle = document.getElementById("cal-title");
+    const trigger = document.getElementById("date-trigger");
+    const dueModal = document.getElementById("due-modal");
+    const dueSummaryButton = document.getElementById("due-summary-btn");
+    const dueSummaryContent = document.getElementById("due-summary-content");
+
+    function pad(n) { return String(n).padStart(2, "0"); }
+    function todayStr() { if (state.today) return state.today; const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+    function parse(s) { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); }
+    function ymd(d) { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+    function displayCN(s) { const [y, m, d] = s.split("-").map(Number); return `${y} 年 ${m} 月 ${d} 日`; }
+    function esc(v) { return String(v ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+    function isToday(d) { return d === todayStr(); }
+    function dueLabel(assignedDate, dueDate) {
+      if (!dueDate) return "";
+      const diff = Math.round((Date.parse(`${dueDate}T00:00:00Z`) - Date.parse(`${assignedDate}T00:00:00Z`)) / 86400000);
+      if (diff === 1) return "明";
+      if (diff === 2) return "后";
+      const d = new Date(`${dueDate}T00:00:00Z`);
+      const week = WEEK_CN[d.getUTCDay()];
+      return week;
+    }
+    function assignedLabel(date, dueDate) {
+      const diff = Math.round((Date.parse(`${dueDate}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86400000);
+      if (diff === 1) return "昨日布置";
+      const [, month, day] = date.split("-").map(Number);
+      return `${month}月${day}日布置`;
+    }
+    function subjectItems(day, subject) {
+      if (Array.isArray(day?.items)) return day.items.filter(item => item.subject === subject).sort((a, b) => a.sortOrder - b.sortOrder);
+      return String(day?.entries?.[subject] || "").replace(/\r/g, "").split("\n").map(x => x.trim()).filter(x => x && x !== "无" && x !== "—")
+        .map((content, sortOrder) => ({ subject, content, dueDate: null, sortOrder }));
+    }
+    function dayHasContent(d) {
+      const e = state.days[d] && state.days[d].entries;
+      return Boolean(e && Object.values(e).some(v => String(v || "").trim() && v !== "无" && v !== "—"));
+    }
+    function setStatus(text, kind) { statusEl.innerHTML = `<span class="dot"></span>${esc(text)}`; statusEl.className = "pill " + (kind || ""); }
+    function observeAppVersion(version) {
+      if (!version) return;
+      if (!state.appVersion) { state.appVersion = version; return; }
+      if (version === state.appVersion || state.updateTimer) return;
+      state.updateTimer = setTimeout(() => location.reload(), 800);
+    }
+    async function checkAppVersion() {
+      try {
+        const res = await fetch("/api/meta", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        observeAppVersion(data.appVersion);
+        BoardColors.apply(state.class?.boardTheme, data.today);
+        if (state.tomorrow && state.tomorrow.today !== data.today) await loadState();
+      } catch {}
+    }
+
+    document.getElementById("theme-toggle").addEventListener("click", () => {
+      const n = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      document.documentElement.dataset.theme = n; localStorage.setItem("hh-theme", n);
+    });
+
+    const screenFit = HomeworkScreenFit.create({ grid, state, board: document.querySelector(".board") });
+
+    function render() {
+      if (state.class && state.class.name) {
+        document.getElementById("brand-name").textContent = state.class.name;
+        document.title = `${state.class.name} · 今日作业`;
+      }
+      const past = !isToday(state.selected);
+      const day = state.days[state.selected] || {};
+      document.getElementById("workspace-title").textContent = past ? "作业记录" : "今日作业";
+      document.getElementById("date-display").textContent = displayCN(state.selected);
+      document.getElementById("readonly-badge").classList.toggle("hidden", !past);
+
+      grid.innerHTML = "";
+      for (const name of state.subjects) {
+        const items = subjectItems(day, name);
+        const card = document.createElement("article");
+        card.className = "card" + (past ? " readonly-card" : "");
+        let body;
+        if (!items.length) {
+          body = `<div class="c-content empty"><span class="empty-note">${past ? "无作业" : "今日无作业"}</span></div>`;
+        } else {
+          const lines = items.map((item, index) => `<div class="li" data-number="${HomeworkDisplay.marker(item.content, index)}"><span>${esc(item.content)}${item.dueDate ? `<span class="due-tag" title="${esc(item.dueDate)}上交">${esc(dueLabel(state.selected, item.dueDate))}</span>` : ""}</span></div>`).join("");
+          body = `<div class="c-content">${lines}</div>`;
+        }
+        card.innerHTML = `<div class="c-top"><span class="c-pill">${HomeworkDisplay.icon(name)}${esc(name)}</span><span class="c-en">${esc(SUBJECT_EN[name] || "")}</span></div>${body}`;
+        const locks = state.subjectLocks;
+        if (locks?.date === state.selected) {
+          const status = locks.locked.includes(name) ? "locked" : locks.configured.includes(name) ? "open" : "unset";
+          card.querySelector(".c-top").append(subjectLockIndicator(name, status));
+        }
+        grid.appendChild(card);
+      }
+      screenFit.schedule();
+    }
+    function queueRender() { clearTimeout(state.renderTimer); state.renderTimer = setTimeout(render, 100); }
+
+    function setDueSummaryLayout(grouped) {
+      const groups = [...grouped.values()];
+      const items = groups.flat();
+      const lengths = items.map(item => Array.from(String(item.content || "")).length);
+      const totalChars = lengths.reduce((sum, length) => sum + length, 0);
+      const longest = Math.max(0, ...lengths);
+      const groupCount = groups.length;
+      const density = items.length <= 4 && totalChars <= 180 ? "roomy"
+        : items.length >= 12 || totalChars > 760 || longest > 220 ? "dense"
+        : items.length >= 9 || totalChars > 440 || longest > 130 ? "compact" : "normal";
+      const columns = groupCount >= 5 && longest <= 220 ? 3 : groupCount >= 3 ? 2 : 1;
+      dueSummaryContent.dataset.density = density;
+      dueSummaryContent.style.setProperty("--due-columns", columns);
+    }
+    function renderDueSummary() {
+      const count = state.dueItems.length;
+      dueSummaryButton.textContent = state.dueLoading ? "正在汇总…" : `今日要交${count ? ` · ${count}` : ""}`;
+      dueSummaryButton.disabled = state.dueLoading;
+      document.getElementById("due-modal-sub").textContent = state.dueDate ? `${displayCN(state.dueDate)} · 共 ${count} 项` : "正在读取…";
+      if (state.dueLoading) {
+        dueSummaryContent.innerHTML = '<div class="due-summary-state"><span class="due-summary-spinner"></span>正在汇总需要上交的作业…</div>';
+        return;
+      }
+      if (!count) {
+        dueSummaryContent.innerHTML = '<div class="due-summary-empty"><strong>今天没有需要上交的作业</strong><span>设置过今天上交的作业会自动出现在这里。</span></div>';
+        return;
+      }
+      const grouped = new Map();
+      for (const item of state.dueItems) {
+        if (!grouped.has(item.subject)) grouped.set(item.subject, []);
+        grouped.get(item.subject).push(item);
+      }
+      setDueSummaryLayout(grouped);
+      dueSummaryContent.innerHTML = [...grouped].map(([subject, items]) => `
+        <section class="due-summary-group">
+          <div class="due-summary-subject"><span class="c-pill">${HomeworkDisplay.icon(subject)}${esc(subject)}</span><span>${items.length} 项</span></div>
+          <div class="due-summary-list">${items.map((item, index) => `
+            <div class="due-summary-item"><span class="due-summary-marker" aria-hidden="true">${HomeworkDisplay.marker(item.content, index)}</span><div><strong>${esc(item.content)}</strong><span>${esc(assignedLabel(item.assignedDate, state.dueDate))}</span></div></div>`).join("")}
+          </div>
+        </section>`).join("");
+    }
+    async function loadDueSummary() {
+      if (state.dueLoading) return;
+      state.dueLoading = true; renderDueSummary();
+      let failed = false;
+      try {
+        const res = await fetch(`/api/due-items${cq}`, { cache: "no-store" });
+        if (res.status === 401 || res.status === 403) { location.href = `/login.html?next=${encodeURIComponent(location.pathname)}`; return; }
+        if (!res.ok) throw new Error("due items");
+        const data = await res.json();
+        state.today = data.today || state.today;
+        state.dueDate = data.date || state.today;
+        state.dueItems = data.items || [];
+        observeAppVersion(data.appVersion);
+      } catch {
+        failed = true;
+        document.getElementById("due-modal-sub").textContent = "读取失败";
+        dueSummaryContent.innerHTML = '<div class="due-summary-empty"><strong>暂时无法读取</strong><span>请检查网络连接后重试。</span><button class="btn sm" type="button" data-due-retry>重新加载</button></div>';
+      } finally {
+        state.dueLoading = false;
+        if (!failed) renderDueSummary();
+        else {
+          const count = state.dueItems.length;
+          dueSummaryButton.textContent = `今日要交${count ? ` · ${count}` : ""}`;
+          dueSummaryButton.disabled = false;
+        }
+      }
+    }
+    function openDueSummary() {
+      closeCal();
+      state.dueOpen = true;
+      dueModal.classList.remove("hidden");
+      dueSummaryButton.setAttribute("aria-expanded", "true");
+      document.body.classList.add("modal-open");
+      dueModal.querySelector(".due-modal-panel").focus();
+      loadDueSummary();
+    }
+    function closeDueSummary() {
+      if (!state.dueOpen) return;
+      state.dueOpen = false;
+      dueModal.classList.add("hidden");
+      dueSummaryButton.setAttribute("aria-expanded", "false");
+      document.body.classList.remove("modal-open");
+      dueSummaryButton.focus();
+    }
+    dueSummaryButton.addEventListener("click", openDueSummary);
+    dueModal.querySelectorAll(".due-modal-backdrop, .due-modal-close").forEach(button => button.addEventListener("click", closeDueSummary));
+    dueSummaryContent.addEventListener("click", event => { if (event.target.closest("[data-due-retry]")) loadDueSummary(); });
+
+    function openCal() { const dt = parse(state.selected); state.calY = dt.getFullYear(); state.calM = dt.getMonth(); renderCal(); calPop.classList.remove("hidden"); trigger.setAttribute("aria-expanded", "true"); }
+    function closeCal() { calPop.classList.add("hidden"); trigger.setAttribute("aria-expanded", "false"); }
+    function renderCal() {
+      const todayS = todayStr();
+      calTitle.textContent = `${state.calY} 年 ${state.calM + 1} 月`;
+      const first = new Date(state.calY, state.calM, 1);
+      const start = new Date(first); start.setDate(1 - ((first.getDay() + 6) % 7));
+      calGrid.innerHTML = "";
+      for (let i = 0; i < 42; i++) {
+        const cell = new Date(start); cell.setDate(start.getDate() + i);
+        const ds = ymd(cell); const inMonth = cell.getMonth() === state.calM; const wd = cell.getDay();
+        const btn = document.createElement("button");
+        btn.type = "button"; btn.className = "cal-day"; btn.textContent = cell.getDate();
+        if (!inMonth) btn.classList.add("is-outside");
+        if ((wd === 0 || wd === 6) && inMonth) btn.classList.add("is-weekend");
+        if (ds === todayS) btn.classList.add("is-today");
+        if (ds === state.selected) btn.classList.add("is-selected");
+        if (dayHasContent(ds)) btn.classList.add("has-data");
+        btn.addEventListener("click", () => selectDate(ds));
+        calGrid.appendChild(btn);
+      }
+    }
+    async function ensureDayLoaded(ds) {
+      if (state.days[ds]) return;
+      try {
+        const res = await fetch(`/api/day?date=${encodeURIComponent(ds)}${cqAmp}`);
+        if (res.ok) { const data = await res.json(); state.days[ds] = { entries: data.entries || {}, items: data.items || [], updatedAt: data.updatedAt || null }; observeAppVersion(data.appVersion); }
+      } catch { /* leave empty */ }
+    }
+    async function selectDate(ds) { state.selected = ds; closeCal(); await ensureDayLoaded(ds); render(); }
+    function goToday() { selectDate(todayStr()); }
+
+    trigger.addEventListener("click", () => calPop.classList.contains("hidden") ? openCal() : closeCal());
+    document.getElementById("cal-prev").addEventListener("click", () => { const d = new Date(state.calY, state.calM - 1, 1); state.calY = d.getFullYear(); state.calM = d.getMonth(); renderCal(); });
+    document.getElementById("cal-next").addEventListener("click", () => { const d = new Date(state.calY, state.calM + 1, 1); state.calY = d.getFullYear(); state.calM = d.getMonth(); renderCal(); });
+    document.getElementById("cal-today").addEventListener("click", goToday);
+    document.getElementById("today-btn").addEventListener("click", goToday);
+    document.addEventListener("click", e => { if (!calPop.classList.contains("hidden") && !calPop.contains(e.target) && !trigger.contains(e.target)) closeCal(); });
+    document.addEventListener("keydown", e => { if (e.key === "Escape") { closeCal(); closeDueSummary(); } });
+
+    async function loadState() {
+      const res = await fetch(`/api/state${cq}`);
+      if (!res.ok) throw new Error(TXT.failed);
+      const data = await res.json();
+      const followToday = !state.today || state.selected === state.today;
+      state.today = data.today || state.today;
+      state.timezone = data.timezone || state.timezone;
+      observeAppVersion(data.appVersion);
+      if (followToday && state.today) state.selected = state.today;
+      state.tomorrow = data.tomorrow;
+      state.subjectLocks = data.subjectLocks;
+      BoardColors.apply(data.class?.boardTheme, state.today);
+      state.subjects = data.subjects || [];
+      Object.assign(state.days, data.days || {});
+      state.class = data.class || null;
+      render();
+      setStatus(TXT.connected, "good");
+    }
+    function connectEvents() {
+      const es = new EventSource(`/api/events${cq}`);
+      es.onopen = () => setStatus(TXT.realtime, "good");
+      es.onmessage = event => {
+        const payload = JSON.parse(event.data);
+        const update = payload.type === "state" ? payload.state : payload;
+        if (update.tomorrow) state.tomorrow = update.tomorrow;
+        if (update.subjectLocks) state.subjectLocks = update.subjectLocks;
+        BoardColors.apply(update.class?.boardTheme || state.class?.boardTheme, update.today || state.today);
+        if (payload.type === "class" && payload.class?.boardTheme) {
+          state.class = { ...state.class, ...payload.class };
+          return;
+        }
+        if (payload.type === "state") {
+          observeAppVersion(payload.state.appVersion);
+          state.today = payload.state.today || state.today;
+          state.subjects = payload.state.subjects || state.subjects;
+          Object.assign(state.days, payload.state.days || {});
+          state.class = payload.state.class || state.class;
+          queueRender();
+          if (state.dueOpen) loadDueSummary();
+        } else {
+          observeAppVersion(payload.appVersion);
+          state.today = payload.today || state.today;
+          if (payload.type === "day") state.days[payload.date] = payload.day;
+          else if (payload.type === "subjects") state.subjects = payload.subjects || state.subjects;
+          else if (payload.type === "class" && payload.class) state.class = { ...(state.class || {}), ...payload.class };
+          queueRender();
+          if (state.dueOpen) loadDueSummary();
+        }
+      };
+      es.onerror = () => setStatus(TXT.retry, "bad");
+    }
+
+    state.selected = todayStr();
+    loadState().then(connectEvents).catch(() => setStatus(TXT.failed, "bad"));
+    setInterval(checkAppVersion, 60_000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) checkAppVersion(); });
+  </script>
+</body>
+</html>

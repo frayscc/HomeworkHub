@@ -1,0 +1,19 @@
+# 第三方资源
+
+HomeworkHub 自有代码和文档采用 [MIT](./LICENSE)。第三方资源保留各自的许可条款。
+
+## 网页字体
+
+`fonts/LXGWWenKai-UI.woff2` 是霞鹜文楷 1.522 的网页字形子集，供界面标题使用。正文使用访问设备的系统字体。
+
+- Copyright 2021-2026 LXGW (https://github.com/lxgw/LxgwWenKai)
+- Copyright 2020 The Klee Project Authors (https://github.com/fontworks-fonts/Klee)
+- [上游版本](https://github.com/lxgw/LxgwWenKai/tree/v1.522) · [随附的 SIL Open Font License 1.1](./fonts/LICENSE-LXGW.txt)
+
+分发这个子集时，请同时保留字体版权声明和完整 OFL 文本。在线部署可从站点的 `/fonts/LICENSE-LXGW.txt` 读取。字体不适用项目的 MIT 许可证。
+
+## 图标与依赖
+
+学科图标由 `public/board-tools.js` 中的内联 SVG 路径绘制。发布包不包含早期的独立学科 SVG 素材集。
+
+服务端依赖和开发工具的具体版本及许可标识见 `package-lock.json`。重新分发依赖时请保留相应的软件包及其版权、许可文件。
