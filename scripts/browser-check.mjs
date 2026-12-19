@@ -1,0 +1,181 @@
+/* global document, innerWidth, innerHeight */
+// Exercise the real UI against a disposable loopback server and fake accounts.
+import { chromium } from 'playwright';
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { setTimeout as wait } from 'node:timers/promises';
+
+const dir = await mkdtemp(path.join(tmpdir(), 'hh-browser-'));
+const pass = randomBytes(16).toString('hex');
+const port = 20000 + Math.floor(Math.random()*20000);
+const baseURL = 'http://127.0.0.1:' + port;
+const proc = spawn(process.execPath, ['server.mjs'], {
+  env: { HOST:'127.0.0.1', PORT:String(port), DATA_DIR:dir, COOKIE_SECURE:'0', ADMIN_PASSWORD:pass, TZ:'Asia/Shanghai' },
+  stdio:['ignore','ignore','inherit']
+});
+let browser;
+const errors = [];
+async function session(username, password, width, height) {
+  const context = await browser.newContext({ baseURL, serviceWorkers:'block', viewport:{ width,height } });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });
+  page.on('dialog', d => d.accept());
+  await page.goto('/login.html');
+  await page.fill('#username', username);
+  await page.fill('#password', password);
+  await page.click('#login-btn');
+  await page.waitForURL('**/' + (username === 'admin' ? 'admin' : 'classroom') + '.html');
+  return page;
+}
+async function fits(page) {
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 1);
+}
+try {
+  for (let i = 0; i < 100; i++) {
+    if (proc.exitCode !== null) throw Error('Test server exited early');
+    if (await fetch(baseURL+'/healthz').then(r => r.ok).catch(() => false)) break;
+    await wait(50);
+  }
+  browser = await chromium.launch();
+  const admin = await session('admin',pass,390,844);
+  const entryPass = randomBytes(14).toString('hex');
+  await admin.waitForSelector('#setup-card');
+  await fits(admin);
+  for (const [key,value] of Object.entries({ school:'测试学校', className:'七年级三班', username:'entry', password:entryPass })) {
+    await admin.fill('#setup-form [name='+key+']',value);
+  }
+  await admin.click('#setup-form button');
+  await admin.waitForSelector('#overview [data-work]');
+  await admin.waitForSelector('#setup-card',{state:'hidden'});
+  await fits(admin);
+  console.log('Mobile setup passed');
+  await admin.setViewportSize({width:1440,height:900});
+  await admin.click('#demo-toggle');
+  await admin.waitForSelector('#demo-toggle:text("清理演示班")');
+  await admin.click('#demo-toggle');
+  await admin.waitForSelector('#demo-toggle:text("创建演示班")');
+  const state = async () => (await admin.request.get('/api/state')).json();
+  const { today, subjects } = await state();
+  const put = async (route, data) => {
+    const res = await admin.request.put('/api/'+route,{data:{date:today,...data}});
+    assert.equal(res.status(),200,route);
+  };
+  const yesterday = new Date(Date.parse(today)-86400000).toISOString().slice(0,10);
+  await put('day',{ date:yesterday, items:[{subject:'数学',content:'口算练习',dueDate:today}] });
+  await put('subject-locks',{action:'configure',subject:'数学',pin:'638152'});
+  const page = await session('entry',entryPass,1366,768);
+  const chinese = page.locator('[data-subject="语文"] textarea').first();
+  await chinese.waitFor();
+  assert.ok(await page.isHidden('#logout-btn'));
+  await page.waitForSelector('button.subject-pin-button');
+  await page.click('#fullscreen-toggle');
+  await page.waitForFunction(() => !!document.fullscreenElement);
+  await page.click('#fullscreen-toggle');
+  await page.waitForFunction(() => !document.fullscreenElement);
+  await page.click('#due-summary-btn');
+  await page.waitForSelector('.due-summary-item:has-text("口算练习")');
+  await page.keyboard.press('Escape');
+  await page.context().setOffline(true);
+  await chinese.fill('本机作业');
+  await page.waitForSelector('#status:text("离线暂存")');
+  await put('day',{ entries:{语文:'远端作业', 数学:'异地更新'} });
+  await page.context().setOffline(false);
+  await page.click('.sync-dialog [value=later]');
+  await page.click('#sync-notice button');
+  await page.click('.sync-dialog [value=local]');
+  await page.waitForSelector('#status:text("已同步")');
+  const { entries } = (await state()).days[today];
+  assert.equal(entries.语文,'本机作业');
+  assert.equal(entries.数学,'异地更新');
+  assert.equal(await page.locator('[data-subject="数学"] textarea').first().inputValue(),'异地更新');
+  console.log('Demo, kiosk, fullscreen, due list, offline conflict and retry passed');
+  // Block the write even if Chromium restores connectivity while closing this context.
+  await page.route('**/api/day*',route=>route.abort('internetdisconnected'));
+  await page.context().setOffline(true);
+  await chinese.fill('离线编辑后重开');
+  await page.waitForSelector('#status:text("离线暂存")');
+  const storageState = {
+    cookies:await page.context().cookies(),
+    origins:[{origin:baseURL,localStorage:await page.evaluate(()=>Object.entries(localStorage).map(([name,value])=>({name,value})))}]
+  };
+  assert.ok(storageState.origins[0].localStorage.some(i=>i.name.startsWith('homework-draft:v3:entry:')));
+  await page.context().close();
+  assert.equal((await state()).days[today].entries.语文,'本机作业');
+  // Restore one browser profile under another login before reopening as the original user.
+  const entryContext = await browser.newContext({baseURL,storageState:{
+    ...storageState,cookies:await admin.context().cookies()
+  }});
+  const board = await entryContext.newPage();
+  await board.goto('/classroom.html');
+  await board.waitForSelector('textarea');
+  assert.equal(await board.locator('[data-subject="语文"] textarea').first().inputValue(),'本机作业');
+  await board.close();
+  await entryContext.clearCookies();
+  await entryContext.addCookies(storageState.cookies);
+  const reopened = await entryContext.newPage();
+  await reopened.goto('/classroom.html');
+  await reopened.waitForFunction(() => !Object.keys(localStorage).some(k=>k.startsWith('homework-draft:')));
+  assert.equal((await state()).days[today].entries.语文,'离线编辑后重开');
+  await reopened.close();
+  const items = subjects.map((subject,i) => ({subject,content:i===0?'阅读课文，摘抄好词好句。'.repeat(8):'完成本课练习'}));
+  await put('day',{items});
+  const viewer = await admin.context().newPage();
+  viewer.setDefaultTimeout(5000);
+  viewer.on("pageerror", e => { errors.push(e.message); console.error(e.message); });
+  await viewer.setViewportSize({width:1280,height:720});
+  await viewer.goto("/c/default");
+  await viewer.waitForSelector('.board-column .li');
+  for (const [width,height] of [[1280,720],[1366,768],[1920,1080],[2560,1440]]) {
+    await viewer.setViewportSize({width,height});
+    await fits(viewer);
+    await viewer.waitForFunction(() => document.querySelectorAll('.board-column').length===3 &&
+      document.querySelectorAll('.li').length===7 && document.documentElement.scrollHeight <= innerHeight+1);
+  }
+  await put('day',{items:Array.from({length:200},(_,i)=>({subject:subjects[Math.floor(i/30)],content:'练习第'+i+'题'}))});
+  await viewer.waitForFunction(() => document.querySelectorAll('.li').length === 200);
+  await viewer.locator('.li').last().scrollIntoViewIfNeeded();
+  assert.match(await viewer.locator('.li').last().innerText(),/199/);
+  // Simulate the next server day without changing the system clock.
+  const nextDay = new Date(Date.parse(today)+86400000).toISOString().slice(0,10);
+  await viewer.route('**/api/meta', async route => {
+    const response = await route.fetch();
+    await route.fulfill({response,json:{...await response.json(),today:nextDay}});
+  });
+  await viewer.route('**/api/state*', async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.today = nextDay;
+    data.days[nextDay] = {entries:{语文:'跨日检查'},items:[{subject:'语文',content:'跨日检查',sortOrder:0}]};
+    await route.fulfill({response,json:data});
+  });
+  await viewer.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await viewer.waitForSelector('.li:has-text("跨日检查")');
+  console.log('Simulated server midnight passed');
+  await viewer.close();
+  console.log('Isolated drafts, reload, 4 screen sizes and 200 visible items passed');
+  await admin.click('#nav [data-p=backups]');
+  await admin.click('#backup-now');
+  await admin.waitForSelector('[data-restore]');
+  await put('day',{items:[]});
+  await admin.click('[data-restore]');
+  await admin.fill('#restore-password',pass);
+  await admin.check('#restore-form input[type=checkbox]');
+  await admin.click('#restore-form .primary');
+  await admin.waitForURL('**/login.html');
+  assert.deepEqual(errors,[]);
+  console.log('Graphical backup and restore passed');
+} finally {
+  await browser?.close();
+  if (proc.exitCode === null) {
+    const done = new Promise(resolve=>proc.once('exit',resolve));
+    proc.kill();
+    await done;
+  }
+  await rm(dir,{recursive:true,force:true});
+}

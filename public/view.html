@@ -133,7 +133,7 @@
         const data = await res.json();
         observeAppVersion(data.appVersion);
         BoardColors.apply(state.class?.boardTheme, data.today);
-        if (state.tomorrow && state.tomorrow.today !== data.today) await loadState();
+        if (state.today !== data.today) { await loadState(); if (state.dueOpen) loadDueSummary(); }
       } catch {}
     }
 
@@ -229,7 +229,7 @@
         if (res.status === 401 || res.status === 403) { location.href = `/login.html?next=${encodeURIComponent(location.pathname)}`; return; }
         if (!res.ok) throw new Error("due items");
         const data = await res.json();
-        state.today = data.today || state.today;
+        if (data.today && state.today !== data.today) await loadState();
         state.dueDate = data.date || state.today;
         state.dueItems = data.items || [];
         observeAppVersion(data.appVersion);
@@ -332,6 +332,10 @@
       es.onmessage = event => {
         const payload = JSON.parse(event.data);
         const update = payload.type === "state" ? payload.state : payload;
+        if (state.today && update.today && update.today !== state.today) {
+          loadState().then(() => { if (state.dueOpen) loadDueSummary(); }).catch(() => {});
+          return;
+        }
         if (update.tomorrow) state.tomorrow = update.tomorrow;
         if (update.subjectLocks) state.subjectLocks = update.subjectLocks;
         BoardColors.apply(update.class?.boardTheme || state.class?.boardTheme, update.today || state.today);

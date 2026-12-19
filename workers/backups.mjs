@@ -62,5 +62,13 @@ export function workerBackups(storage) {
       }
     }));
   }
-  return { format: 'json', size: () => sql.databaseSize, list, create, download };
+  function read(name) {
+    const decoder = new TextDecoder();
+    let text = '';
+    for (const row of sql.exec('SELECT data FROM snapshot_chunks WHERE name=? ORDER BY part', name)) {
+      text += decoder.decode(row.data, { stream: true });
+    }
+    return JSON.parse(text + decoder.decode());
+  }
+  return { read, format: 'json', size: () => sql.databaseSize, list, create, download };
 }

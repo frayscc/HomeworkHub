@@ -1,28 +1,34 @@
 {
   "name": "homeworkhub",
-  "version": "0.6.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
     "backup": "node scripts/backup-db.mjs",
-    "check": "node --check server.mjs && node --check lib/app.mjs && node --check lib/store.mjs && node --check workers/index.mjs",
+    "check": "node --check server.mjs && node --check lib/app.mjs && node --check lib/store.mjs && node --check workers/index.mjs && node --check public/editor-sync.js && node --check public/admin-workspace.js",
     "lint": "eslint .",
     "test": "node --test",
     "workers:dev": "wrangler dev --local",
     "workers:check": "wrangler deploy --dry-run",
     "workers:deploy": "wrangler deploy",
     "snapshot:convert": "node scripts/snapshot-to-db.mjs",
-    "test:workers": "HH_RUNTIME=workers node --test --test-timeout=30000 test/server.test.mjs"
+    "test:workers": "HH_RUNTIME=workers node --test --test-timeout=30000 test/server.test.mjs",
+    "admin:reset": "node scripts/reset-admin.mjs",
+    "test:browser": "node scripts/browser-check.mjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.19.0"
   },
   "devDependencies": {
-    "eslint": "^9.39.4",
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
+    "playwright": "^1.63.0",
     "wrangler": "4.176.0"
   },
   "dependencies": {
+    "@noble/hashes": "^2.5.1",
     "better-sqlite3": "^12.10.0"
   },
   "license": "MIT"

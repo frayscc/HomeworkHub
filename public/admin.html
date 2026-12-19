@@ -7,6 +7,7 @@
   <link rel="preload" href="/fonts/LXGWWenKai-UI.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css?v=__APP_VERSION__">
   <link rel="stylesheet" href="/admin.css?v=__APP_VERSION__">
+  <script src="/editor-sync.js?v=__APP_VERSION__"></script>
   <script src="/board-tools.js?v=__APP_VERSION__"></script>
   <script>(function () { var t = localStorage.getItem("hh-theme"); if (t) document.documentElement.dataset.theme = t; })();</script>
   <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js?v=__APP_VERSION__", { updateViaCache: "none" }).catch(function () {});</script>
@@ -59,9 +60,26 @@
           <div><div id="today-label" class="hint"></div><h2>今日工作台</h2></div>
           <div class="school-art" aria-hidden="true"></div>
         </div>
+        <section id="setup-card" class="panel stack" hidden>
+          <div><h3>设置第一间教室</h3><p class="hint">给默认班级命名，选择常用学科，再创建一名供教室设备登录的录入账号。以后可在班级管理中调整。</p></div>
+          <form id="setup-form" class="stack">
+            <div class="setup-fields">
+              <label>学校名称<input name="school" required maxlength="40" class="text-input" placeholder="输入学校名称"></label>
+              <label>班级名称<input name="className" required maxlength="40" class="text-input" placeholder="例如 七年级（3）班"></label>
+              <label>学科模板<select class="text-input" id="setup-template"><option>小学</option><option selected>初中</option><option>高中</option></select></label>
+            </div>
+            <p class="hint" id="setup-subjects"></p>
+            <div class="setup-fields">
+              <label>教室录入账号<input name="username" required pattern="[a-zA-Z0-9_\-]{3,32}" class="text-input" autocomplete="off" placeholder="3–32 位字母、数字、下划线或短横线"></label>
+              <label>录入密码<input name="password" type="password" minlength="8" maxlength="128" required class="text-input" autocomplete="new-password" placeholder="至少 8 位，与管理员密码分开"></label>
+            </div>
+            <div class="field-row"><button class="btn primary">完成设置</button><span class="hint" role="status" id="setup-status"></span></div>
+          </form>
+        </section>
+        <div id="failure-note" role="status" hidden></div>
         <div class="metrics" id="metrics" aria-live="polite"></div>
         <div class="panel table-panel">
-          <div class="table-tools"><h3>班级概览</h3>
+          <div class="table-tools"><div class="field-row"><h3>班级概览</h3><button class="btn sm" id="demo-toggle" hidden>创建演示班</button></div>
             <div class="field-row"><input type="search" class="text-input" id="find-board" placeholder="搜索班级或班主任" aria-label="搜索班级或班主任">
             <select id="board-filter" class="text-input" aria-label="筛选班级"><option value="all">全部班级</option><option value="filled">已有登记</option><option value="empty">尚未登记</option><option value="failed">推送异常</option></select>
             <button id="refresh-home" class="btn sm">刷新</button></div>
@@ -91,7 +109,8 @@
         <div class="topline"><div><h2>数据备份</h2><div class="sub">备份包含所有班级、账号和推送配置，请妥善保管下载的文件。</div></div>
           <button id="backup-now" class="btn primary">立即备份</button></div>
         <div class="col-2">
-          <div class="panel stack"><h3>运行状态</h3><p class="hint" id="backup-format"></p><div id="system-stats"></div></div>
+          <div class="panel stack"><h3>运行状态</h3><p class="hint" id="backup-format"></p><div id="system-stats"></div>
+          <div class="field-row"><button class="btn sm" id="check-release">检查更新</button><span class="hint" id="release-note" role="status">仅点击时向 GitHub 查询公开版本</span></div></div>
           <form class="panel stack" id="backup-form"><h3>自动备份</h3>
             <div class="field-row"><label class="check-row"><input id="auto-backup" type="checkbox">每天备份</label>
             <input type="time" aria-label="备份时间" class="text-input time-input" required id="backup-time" value="02:00"><button class="btn sm">保存计划</button></div>
@@ -323,6 +342,17 @@
     <div id="preview-result" role="status"></div>
     <div class="field-row"><button class="btn" data-dismiss>关闭</button><button id="preview-confirm" class="btn primary">确认发送</button></div></div>
   </dialog>
+  <dialog id="restore-dialog" class="panel console-dialog">
+    <form id="restore-form" class="stack">
+      <h3>恢复全校数据</h3>
+      <p class="hint" id="restore-file"></p>
+      <p>将先自动备份当前数据，再替换所有班级、作业、账号和 PIN。保留当前内置 admin 密码，注销所有会话，暂停定时推送与自动备份。</p>
+      <label>当前 admin 密码<input class="text-input" type="password" autocomplete="current-password" id="restore-password" required></label>
+      <label><input type="checkbox" required> 我已确认恢复时间，并通知其他设备停止录入</label>
+      <p role="status" id="restore-status"></p>
+      <div class="field-row"><button type="button" class="btn" data-dismiss>取消</button><button class="btn primary">备份并恢复</button></div>
+    </form>
+  </dialog>
   <dialog id="backup-dialog" class="panel console-dialog">
     <form id="download-backup" class="stack"><h3>下载全校备份</h3><p id="download-file" class="hint"></p>
       <label>当前管理员密码<input class="text-input" type="password" id="backup-password" autocomplete="current-password" required></label>
@@ -340,6 +370,7 @@
       { name: "道法", en: "Civics", optional: false }, { name: "生物", en: "Biology", optional: true },
       { name: "地理", en: "Geography", optional: true }
     ];
+    CATALOG.push({name:"科学", en:"Science", optional:true}, {name:"政治", en:"Politics", optional:true});
     const SUBJECT_EN = Object.fromEntries(CATALOG.map(s => [s.name, s.en]));
     const WEEK_CN = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
@@ -362,7 +393,7 @@
     function flash(id, txt) { const h = document.getElementById(id); if (h) { h.textContent = txt; setTimeout(() => { if (h.textContent === txt) h.textContent = ""; }, 2400); } }
     const cloneEntries = entries => JSON.parse(JSON.stringify(entries || {}));
     const cloneItems = items => JSON.parse(JSON.stringify(items || []));
-    const draftKey = (classId, date) => `homework-draft:v2:${classId}:${date}`;
+    const draftKey = (classId, date) => `homework-draft:v3:${state.user.username}:${classId}:${date}`;
     const calendarSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9h18M8 2.5v4M16 2.5v4"/></svg>';
 
     function fallbackItems(day) {
@@ -839,6 +870,7 @@
     function currentSnapshot() {
       const items = collectItems();
       return {
+        epoch: state.epoch,
         classId: state.classId,
         date: state.selected,
         items,
@@ -855,7 +887,10 @@
       } catch { state.noLocalDraft = true; }
     }
     function clearDraft(snapshot) {
-      try { localStorage.removeItem(draftKey(snapshot.classId, snapshot.date)); }
+      try {
+        const key = draftKey(snapshot.classId, snapshot.date);
+        if (localStorage.getItem(key) === JSON.stringify(snapshot)) localStorage.removeItem(key);
+      }
       catch { /* Browser storage can be disabled while server saves still work. */ }
     }
     function applySavedEntries(snapshot, savedItems) {
@@ -877,42 +912,35 @@
         });
       }
     }
-    async function forceOrAcceptConflict(snapshot, data) {
-      const names = (data.conflicts || []).join("、") || "当前日期";
-      const overwrite = confirm(`${names} 已被其他设备修改。\n\n确定：保留本机内容并覆盖服务器\n取消：采用服务器最新内容`);
-      if (!overwrite) {
-        state.days[snapshot.date] = data.current || { entries: {}, updatedAt: null };
-        clearDraft(snapshot);
-        if (state.classId === snapshot.classId && state.selected === snapshot.date) { resetEditBase(); renderEntries(); }
-        setSaved();
-        document.getElementById("save-hint").textContent = "已采用服务器最新内容";
-        return true;
+    async function resolveConflict(snapshot, { current }) {
+      const items = await EditorSync.reconcile(snapshot, current, state.subjects);
+      if (state.dirty) return false;
+      if (!items) {
+        state.saveBlocked = true;
+        document.getElementById("status").textContent = "待核对";
+        EditorSync.notice("作业尚未同步，请核对冲突。", "继续核对", () => {
+          state.saveBlocked = false;
+          flushPendingSave();
+        });
+        return false;
       }
-      const res = await fetch(`/api/day?class=${encodeURIComponent(snapshot.classId)}`, {
-        method: "PUT", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ date: snapshot.date, items: snapshot.items })
-      });
-      if (!res.ok) return false;
-      const saved = await res.json();
-      state.days[snapshot.date] = { entries: saved.entries || snapshot.entries, items: saved.items || snapshot.items, updatedAt: saved.updatedAt || null };
-      if (state.dirty) {
-        state.editRevision = saved.updatedAt;
-        state.editBaseEntries = cloneEntries(saved.entries);
-        state.editBaseItems = cloneItems(saved.items);
-        persistDraft(currentSnapshot());
-        return true;
-      }
-      clearDraft(snapshot);
-      if (state.classId === snapshot.classId && state.selected === snapshot.date) { resetEditBase(); renderEntries(); }
-      setSaved();
-      return true;
+      // Make the selected version visible and durable before retrying. A second
+      // concurrent edit must still pass the server revision check.
+      state.days[snapshot.date] = current;
+      resetEditBase();
+      state.days[snapshot.date] = { ...current, items, entries: entriesFromItems(items) };
+      renderEntries();
+      queueSave();
+      return false;
     }
     async function saveSnapshot(snapshot) {
       persistDraft(snapshot);
       try {
+        if (navigator.onLine === false) throw new Error("offline");
         const res = await fetch(`/api/day?class=${encodeURIComponent(snapshot.classId)}`, {
+          signal: AbortSignal.timeout(12000),
           method: "PUT", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ date: snapshot.date, items: snapshot.items, revision: snapshot.revision, baseEntries: snapshot.baseEntries, baseItems: snapshot.baseItems })
+          body: JSON.stringify({ date: snapshot.date, epoch: snapshot.epoch, items: snapshot.items, revision: snapshot.revision, baseEntries: snapshot.baseEntries, baseItems: snapshot.baseItems })
         });
         const data = await res.json().catch(() => {
           if (res.ok) throw new Error("missing save response");
@@ -926,11 +954,12 @@
         }
         if (res.status === 409 && data.current) {
           if (state.dirty) return false;
-          return await forceOrAcceptConflict(snapshot, data);
+          return await resolveConflict(snapshot, data);
         }
         const reason = homeworkSaveError(res.status, data.error);
         if (reason) {
           state.saveBlocked = !state.dirty;
+          if (state.saveBlocked) EditorSync.notice(reason, "导出草稿", () => EditorSync.exportDraft(currentSnapshot()));
           document.getElementById("status").textContent = "未同步";
           const message = reason + (state.noLocalDraft ? "，本地存储不可用，请勿关闭页面" : "，草稿已保留");
           document.getElementById("save-hint").textContent = message;
@@ -940,13 +969,17 @@
         const savedEntries = data.entries || snapshot.entries;
         const savedItems = data.items || snapshot.items;
         state.days[snapshot.date] = { entries: savedEntries, items: savedItems, updatedAt: data.updatedAt || null };
-        applySavedEntries(snapshot, savedItems);
+        const merged = EditorSync.changed(snapshot.items, savedItems, state.subjects);
+        if (merged && !state.dirty) renderEntries();
+        else applySavedEntries(snapshot, savedItems);
         if (state.classId === snapshot.classId && state.selected === snapshot.date) {
-          state.editRevision = data.updatedAt || null;
-          state.editBaseEntries = cloneEntries(savedEntries);
-          state.editBaseItems = cloneItems(savedItems);
+          // New keystrokes are based on the sent draft, before the merge.
+          const rebase = merged && state.dirty;
+          state.editRevision = rebase ? null : data.updatedAt || null;
+          state.editBaseEntries = cloneEntries(rebase ? snapshot.entries : savedEntries);
+          state.editBaseItems = cloneItems(rebase ? snapshot.items : savedItems);
         }
-        if (!state.dirty) clearDraft(snapshot);
+        if (!state.dirty) { clearDraft(snapshot); EditorSync.notice(); }
         else persistDraft(currentSnapshot());
         if (!state.dirty) setSaved();
         return true;
@@ -968,10 +1001,15 @@
       const ok = await state.saveInFlight;
       state.saveInFlight = null;
       if (!ok) state.dirty = true;
-      if (state.dirty && !state.saveBlocked && !state.saveTimer) state.saveTimer = setTimeout(() => { state.saveTimer = null; flushPendingSave(); }, ok ? 200 : 2000);
+      const delay = EditorSync.retryDelay(state, ok);
+      if (state.dirty && !state.saveBlocked && !state.saveTimer) state.saveTimer = setTimeout(() => { state.saveTimer = null; flushPendingSave(); }, delay);
       return ok && !state.dirty;
     }
+    window.addEventListener("online", () => {
+      if (state.dirty && !state.saveBlocked) flushPendingSave();
+    });
     function queueSave() {
+      EditorSync.notice();
       state.saveBlocked = false;
       HomeworkDisplay.numberRows(entryList);
       state.dirty = true;
@@ -982,10 +1020,21 @@
     }
     function restoreDraft() {
       try {
-        const raw = localStorage.getItem(draftKey(state.classId, state.selected));
+        const key = draftKey(state.classId, state.selected);
+        const legacy = `homework-draft:v2:${state.classId}:${state.selected}`;
+        const raw = localStorage.getItem(key) || localStorage.getItem(legacy);
         if (!raw) return false;
         const draft = JSON.parse(raw);
         if (draft.classId !== state.classId || draft.date !== state.selected || (!draft.entries && !draft.items)) return false;
+        if ((draft.epoch || "") !== state.epoch ||
+            draft.items?.some(i => !state.subjects.includes(i.subject))) {
+          EditorSync.notice("有旧草稿未写入，请导出并交给老师核对。", "导出草稿", () => EditorSync.exportDraft(draft));
+          return false;
+        }
+        if (!localStorage.getItem(key)) {
+          localStorage.setItem(key, raw);
+          localStorage.removeItem(legacy);
+        }
         const serverDay = state.days[state.selected] || { entries: {}, items: [], updatedAt: null };
         const draftItems = Array.isArray(draft.items) ? cloneItems(draft.items) : fallbackItems({ entries: draft.entries });
         const draftEntries = draft.entries || entriesFromItems(draftItems);
@@ -1382,6 +1431,7 @@
       if (res.ok && data.ok) { location.href = "/login.html"; } else flash("pwd-hint", "修改失败：" + (data.error === "current password is incorrect" ? "当前密码不正确" : (data.error || res.status)));
     });
     const AUDIT_LABELS = {
+      "backup.restore":"恢复全校数据", "backup.restore_failed":"恢复失败", "school.setup":"首次设置", "demo.create":"创建演示班", "demo.remove":"清理演示班", "admin.reset":"本地重置管理员",
       "backup.daily": "每日备份", "backup.create": "手动备份", "backup.failed": "备份失败", "backup.settings": "修改备份计划", "backup.download": "下载数据库备份",
       "class.board_theme": "修改教室主题色",
       "homework.save": "保存作业", "subjects.update": "修改学科", "class.create": "创建班级",
@@ -1443,6 +1493,7 @@
       return data;
     }
     function applyClass(data) {
+      state.epoch = data.epoch || "";
       state.classId = data.class.id;
       state.today = state.selected = data.today;
       state.timezone = data.timezone;

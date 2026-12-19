@@ -7,6 +7,8 @@ import { createApp, defaultSubjects } from './lib/app.mjs';
 import { backupService } from './lib/backups.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const version = process.env.APP_VERSION && process.env.APP_VERSION !== 'dev'
+  ? process.env.APP_VERSION : JSON.parse(readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version;
 const HOST = process.env.HOST || undefined;
 const PORT = Number(process.env.PORT || 4174);
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
@@ -89,9 +91,9 @@ const initialPasswordFile = {
 };
 
 const store = openStore(DATA_DIR, defaultSubjects);
-const backups = backupService(DATA_DIR, process.env.BACKUP_DIR, process.env.APP_VERSION || 'dev');
+const backups = backupService(DATA_DIR, process.env.BACKUP_DIR, version);
 const { handle, runScheduledSendTick, runDailyBackup, gcSessions, clients } = createApp({
-  store, backups, initialPasswordFile, env: process.env, serveAsset, uptime: () => process.uptime()
+  store, backups, initialPasswordFile, env: { ...process.env, APP_VERSION: version }, serveAsset, uptime: () => process.uptime()
 });
 const SESSION_GC_INTERVAL_MS = 60 * 60 * 1000;
 const server = http.createServer(handle);

@@ -49,6 +49,58 @@ function createAdminWorkspace({ state, esc, cq, isAdmin, switchClass, selectPane
     if (!response.ok) throw new Error(data.error || "读取失败");
     return data;
   }
+  const templates = [
+    ["语文","数学","英语","科学","道法"],
+    ["语文","数学","英语","物理","化学","历史","道法"],
+    ["语文","数学","英语","物理","化学","生物","历史","地理","政治"]
+  ];
+  const subjects = () => templates[$("setup-template").selectedIndex];
+  $("setup-template").onchange = () => { $("setup-subjects").textContent = subjects().join("　·　"); };
+  $("setup-template").onchange();
+  $("setup-form").onsubmit = async event => {
+    event.preventDefault();
+    const button = event.submitter;
+    const form = new FormData(event.target);
+    button.disabled = true;
+    try {
+      if (!await flushPendingSave() || state.subjectDirty) throw new Error("请先保存待处理的作业和学科设置");
+      await api("setup","POST",{
+        school:form.get("school"), name:form.get("className"), subjects:subjects(),
+        username:form.get("username"), password:form.get("password")
+      });
+      location.reload();
+    } catch (error) { $("setup-status").textContent = error.message; button.disabled = false; }
+  };
+  $("demo-toggle").onclick = async event => {
+    const button = event.currentTarget, id = button.dataset.id;
+    if (id && !confirm("永久删除演示班及其中的所有作业？其他班级不受影响。")) return;
+    button.disabled = true;
+    try {
+      if (!await flushPendingSave() || state.subjectDirty) throw new Error("请先保存作业和学科设置");
+      await api("demo","POST",{enable:!id,id});
+      location.reload();
+    } catch (error) { notify(error.message); button.disabled = false; }
+  };
+  $("check-release").onclick = async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    const note = $("release-note");
+    note.textContent = "正在查询 GitHub…";
+    try {
+      const {latest,version} = await api("release");
+      const newer = latest.localeCompare(version.replace(/^v/,""),"en",{numeric:true}) > 0;
+      note.textContent = newer ? "可更新到 "+latest+"，升级前请先备份。" : "当前版本已是最新或更高。";
+      if (newer) {
+        const link = document.createElement("a");
+        link.href = "https://github.com/frayscc/HomeworkHub/releases/latest";
+        link.textContent = " 查看版本说明";
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        note.append(link);
+      }
+    } catch (error) { note.textContent = error.message; }
+    finally { button.disabled=false; }
+  };
   let overview = [];
   function renderHome() {
     const query = $("find-board").value.trim().toLowerCase();
@@ -77,6 +129,14 @@ function createAdminWorkspace({ state, esc, cq, isAdmin, switchClass, selectPane
     const result = await api("dashboard");
     if (request !== latestOverview) return;
     overview = result.classes;
+    $("setup-card").hidden=!result.setup.available;
+    $("demo-toggle").hidden=false;
+    $("demo-toggle").dataset.id=result.setup.demo;
+    $("demo-toggle").textContent=result.setup.demo?"清理演示班":"创建演示班";
+    document.querySelector(".brand-sub").textContent=(result.setup.school || "作业管理")+" · "+result.version;
+    const failed=overview.filter(c=>c.delivery==="failed");
+    $("failure-note").hidden=!failed.length;
+    $("failure-note").textContent=failed.map(c=>c.name).join("、")+" 今日推送异常，请在推送记录核对接收情况再重发。";
     $("today-label").textContent = new Date(result.today+"T12:00:00Z").toLocaleDateString("zh-CN",{year:"numeric",month:"long",day:"numeric",weekday:"long",timeZone:"UTC"});
     renderHome();
   }
@@ -230,7 +290,7 @@ function createAdminWorkspace({ state, esc, cq, isAdmin, switchClass, selectPane
     $("backup-zone").textContent=data.timezone+" · 保留最近 7 份自动备份，手动备份不受影响。";
     $("system-stats").innerHTML=[["版本",data.version],["运行时间",Math.floor(data.uptime/3600)+" 小时 "+Math.floor(data.uptime/60)%60+" 分钟"],[portable?"存储占用（含备份）":"数据库及写入日志",bytes(data.size)]].map(([title,value])=>'<div class="stat-line">'+title+'<strong>'+esc(value)+'</strong></div>').join("");
     $("backup-list").innerHTML=table(["备份时间","方式","文件","大小","操作"],data.files.map(f=>[
-      timestamp(f.createdAt,{year:"numeric",second:"2-digit"}),badge(f.automatic?"自动":"手动"),esc(f.name),bytes(f.size),'<button class="link" data-download="'+esc(f.name)+'">下载</button>'
+      timestamp(f.createdAt,{year:"numeric",second:"2-digit"}),badge(f.automatic?"自动":"手动"),esc(f.name),bytes(f.size),'<button class="link" data-download="'+esc(f.name)+'">下载</button>'+ (state.user.username==="admin"?' <button class="link" data-restore="'+esc(f.name)+'">恢复</button>':'')
     ]),"暂无备份，可点击「立即备份」创建第一份");
   }
   async function saveBackup(method,body) {
@@ -248,7 +308,37 @@ function createAdminWorkspace({ state, esc, cq, isAdmin, switchClass, selectPane
   }
   $("backup-now").onclick=()=>saveBackup("POST");
   $("backup-form").onsubmit=e=>{e.preventDefault();saveBackup("PUT",{enabled:$("auto-backup").checked,time:$("backup-time").value});};
+  $("restore-form").onsubmit=async event=>{
+    event.preventDefault();
+    const button=event.submitter, password=$("restore-password").value;
+    $("restore-password").value="";
+    button.disabled=true;
+    const cancel=$("restore-dialog").querySelector("[data-dismiss]");
+    cancel.disabled=true;
+    $("restore-status").textContent="正在校验并备份当前数据，请保持页面打开。";
+    try {
+      if (!await flushPendingSave() || state.subjectDirty) throw new Error("请先保存作业和学科设置");
+      const name=$("restore-file").textContent;
+      const result=await api("backups/restore","POST",{name,confirm:name,password});
+      $("restore-dialog").close();
+      alert("恢复完成。恢复前备份为 "+result.safety+"。请重新登录并核对推送和自动备份计划。");
+      location.replace("/login.html");
+    } catch (error) {
+      $("restore-status").textContent=error.message;
+      button.disabled=false;
+      cancel.disabled=false;
+    }
+  };
+  $("restore-dialog").oncancel=e=>{ if ($("restore-dialog").querySelector("[data-dismiss]").disabled) e.preventDefault(); };
+  $("restore-dialog").onclose=()=>{ $("restore-form").reset(); };
   $("backup-list").onclick=e=>{
+    const restore=e.target.closest("[data-restore]")?.dataset.restore;
+    if (restore) {
+      $("restore-file").textContent=restore;
+      $("restore-status").textContent="";
+      $("restore-dialog").showModal();
+      return;
+    }
     const name=e.target.closest("[data-download]")?.dataset.download;
     if(!name) return;
     $("download-file").textContent=name;

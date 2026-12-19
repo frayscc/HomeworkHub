@@ -2,7 +2,7 @@
 
 课代表逐行登记作业，学生在教室大屏上看全班任务。第二天早上，点一下「今日要交」，就能按学科核对要收的作业。
 
-**v0.6.0** · [MIT 许可证](./LICENSE) · [使用指南](./docs/guide.md) · [版本变化](./CHANGELOG.md) · [升级已有站点](./DEPLOY.md#升级和回滚)
+**v1.0.0** · [MIT 许可证](./LICENSE) · [使用指南](./docs/guide.md) · [版本变化](./CHANGELOG.md) · [升级已有站点](./DEPLOY.md#升级和回滚)
 
 ![模拟班级的作业登记页，三栏显示七个学科、锁定状态和上交日期](./docs/images/classroom.png)
 
@@ -31,7 +31,7 @@ Docker 和 Workers 各自保存数据。已有 Docker 用户请保留原数据�
 
 ### 用 Docker 在本机试用
 
-下载项目源码并进入项目目录，使用 Docker Compose v2 或更高版本。以下命令使用已发布的版本镜像。
+下载项目源码并进入项目目录，使用 Docker Compose v2 或更高版本。使用下方命令前，请在 [Docker Hub](https://hub.docker.com/r/frayscc/homeworkhub/tags) 确认目标版本已发布。开发分支可直接使用下方源码构建命令。
 
 ```bash
 docker compose up -d --wait
@@ -43,8 +43,8 @@ docker compose exec -T homework cat /app/data/initial-admin-password.txt
 **镜像尚未发布或需要从源码构建时**，改用以下命令。
 
 ```bash
-docker build --build-arg APP_VERSION=0.6.0 -t homeworkhub:0.6.0-local .
-HOMEWORKHUB_IMAGE=homeworkhub:0.6.0-local docker compose up -d --wait --pull never
+docker build --build-arg APP_VERSION=1.0.0 -t homeworkhub:1.0.0-local .
+HOMEWORKHUB_IMAGE=homeworkhub:1.0.0-local docker compose up -d --wait --pull never
 docker compose exec -T homework cat /app/data/initial-admin-password.txt
 ```
 
@@ -58,13 +58,15 @@ docker compose exec -T homework cat /app/data/initial-admin-password.txt
 
 ## 第一次上课前
 
-- 管理员建立班级，绑定班主任，创建专门的教室录入账号。不要在教室共用管理员账号。
+- 新站点在「设置第一间教室」填写校名、班名，选择小学、初中或高中模板，设置独立的教室录入账号。已有班级可直接在「班级管理」绑定班主任和调整账号。
+- 「创建演示班」提供独立的模拟作业。试用结束后在工作台清理演示班。请勿在演示班登记正式作业。
 - 在「学科设置」中排列学科，按需设置各科 PIN。教室账号只能修改今天的作业，默认隐藏改密与退出入口。
 - 用昨天布置、今天到期的一条示例作业测试收作业页面。确认时区和接收群后再开启定时推送。
 - 在「数据备份」建立首份备份，并另存到受保护的设备。备份含账号和推送配置，请勿上传到公开问题区。
 
 ## 文档与参与
 
+- [教师速查与常见问题](./docs/teacher.md) · [1.0 验收清单](./docs/verification.md)
 - [班级使用、学科锁和推送配置](./docs/guide.md) · [配置、接口与数据](./docs/reference.md)
 - [Docker 部署、备份和回滚](./DEPLOY.md) · [Cloudflare Workers](./WORKERS.md)
 - [本地开发和贡献](./CONTRIBUTING.md) · [安全反馈](./SECURITY.md) · [行为准则](./CODE_OF_CONDUCT.md)

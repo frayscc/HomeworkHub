@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
@@ -106,6 +107,44 @@ function sseReader(response) {
 
 before(startServer);
 after(stopServer);
+
+test('onboarding, disposable demo and guarded recovery with a safety copy', async () => {
+  const { cookie } = await login('admin', ADMIN_PASSWORD);
+  const post = (route, body, auth = cookie) => api('/api/' + route, { method:'POST', cookie:auth, body });
+  const dashboard = async auth => (await api('/api/dashboard', { cookie:auth })).json();
+  assert.equal((await dashboard(cookie)).setup.available, true);
+  const { name } = await (await post('backups')).json();
+  const setup = { school:'测试学校', name:'一班', username:'entry_test', password:randomBytes(16).toString('hex'), subjects:['语文','数学','英语'] };
+  assert.equal((await post('setup', { ...setup, subjects:[] })).status, 400);
+  assert.equal((await post('setup', setup)).status, 200);
+  assert.equal((await post('setup', setup)).status, 409);
+  const { cookie: entry } = await login(setup.username, setup.password);
+  assert.ok(entry);
+  assert.equal((await post('demo', { enable:true }, entry)).status, 403);
+  const { id } = await (await post('demo', { enable:true })).json();
+  assert.ok(id);
+  assert.equal((await dashboard(cookie)).setup.demo, id);
+  const demo = await (await api('/api/state?class=' + id, { cookie })).json();
+  assert.equal(demo.days[demo.today].items.length, 3);
+  assert.equal((await post('demo', { enable:false, id:'default' })).status, 400);
+  assert.equal((await post('demo', { enable:false, id })).status, 200);
+  const restore = { name, password:ADMIN_PASSWORD, confirm:name };
+  assert.equal((await post('backups/restore', restore, entry)).status, 403);
+  assert.equal((await post('backups/restore', { ...restore, password:'incorrect' })).status, 403);
+  assert.equal((await post('backups/restore', { ...restore, confirm:'wrong' })).status, 403);
+  const response = await post('backups/restore', restore);
+  assert.equal(response.status, 200);
+  const { safety } = await response.json();
+  assert.ok(safety && safety !== name);
+  assert.notEqual((await api('/api/dashboard', { cookie })).status, 200);
+  const { cookie: fresh } = await login('admin', ADMIN_PASSWORD);
+  assert.equal((await dashboard(fresh)).setup.available, true);
+  const stale = await api('/api/day',{method:'PUT',cookie:fresh,body:{epoch:'',items:[]}});
+  assert.equal(stale.status,409);
+  assert.equal((await stale.json()).error,'snapshot restored');
+  assert.ok((await (await api('/api/backups', { cookie:fresh })).json()).files.some(f => f.name === safety));
+});
+
 
 test('GET /healthz returns ok', async () => {
   const res = await fetch(`${base}/healthz`);
@@ -1170,4 +1209,18 @@ test('web font ships with its OFL notice on both runtimes', async () => {
   assert.equal(license.status, 200);
   assert.match(await license.text(), /Copyright 2021-2026 LXGW/);
   assert.equal((await api('/fonts/NotoSansSC-Regular.woff2')).status, 404);
+});
+
+test('merged deadlines follow stable item IDs, and deadline edits conflict with deletion',async () => {
+  const { cookie }=await login('admin',ADMIN_PASSWORD);
+  const date='2025-06-16', subject='数学';
+  const save = body=>api('/api/day',{method:'PUT',cookie,body:{date,...body}});
+  const base=await (await save({items:[{subject,content:'第一题'}]})).json();
+  const edit={revision:base.updatedAt,baseEntries:base.entries,baseItems:base.items};
+  const dated={...base.items[0],dueDate:'2025-06-18'};
+  assert.equal((await save({...edit,items:[{subject,content:'新增'},...base.items]})).status,200);
+  const result=await (await save({...edit,items:[dated]})).json();
+  assert.equal(result.items[1].id,dated.id);
+  assert.equal(result.items[1].dueDate,dated.dueDate);
+  assert.equal((await save({...edit,items:[]})).status,409);
 });

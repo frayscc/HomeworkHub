@@ -9,6 +9,8 @@
   window.BoardColors = { colors, apply };
 
   window.homeworkSaveError = (status, error = "") => {
+    if (error === "account cannot edit this date") return "已过零点，请导出昨日草稿并刷新";
+    if (error === "snapshot restored") return "数据已恢复，请导出草稿后重新登录";
     if (status === 413) return "提交内容过大，请减少作业内容";
     if (status === 401) return "登录已过期，请重新登录";
     if (status === 403) return "服务器拒绝保存，请检查账号权限或反向代理设置";

@@ -215,3 +215,20 @@ test("client upgrades use versioned assets and protect pending editor saves", as
     assert.match(source, /persistDraft/);
   }
 });
+
+test("conflict review keeps independent subjects, handles deletion and lets users defer", async () => {
+  const sandbox = { window:{} };
+  vm.runInNewContext(await pageSource("editor-sync.js"), sandbox);
+  const { reconcile } = sandbox.window.EditorSync;
+  const row = (subject, content, dueDate) => ({ subject, content, dueDate });
+  const baseItems = [row("语文","预习"),row("数学","练习")];
+  const items = [row("语文","预习","2026-09-18"),row("数学","订正")];
+  const current = { items:[row("数学","练习"),row("英语","跟读")] };
+  const subjects = ["语文","数学","英语"];
+  const merged = await reconcile({baseItems,items},current,subjects,(subject,_mine,remote)=>{
+    assert.equal(subject,"语文");
+    return remote;
+  });
+  assert.deepEqual(Array.from(merged,r=>r.content),["订正","跟读"]);
+  assert.equal(await reconcile({baseItems,items},current,subjects,()=>null),null);
+});

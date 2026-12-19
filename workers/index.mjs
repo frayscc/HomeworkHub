@@ -1,3 +1,4 @@
+import { workerPasswords } from './password.mjs';
 import { DurableObject } from 'cloudflare:workers';
 import { version } from '../package.json';
 import { createApp, defaultSubjects } from '../lib/app.mjs';
@@ -13,7 +14,7 @@ export class School extends DurableObject {
     const store = createStore(durableDatabase(ctx.storage), defaultSubjects, { reconcile: false });
     if (!store.getUser('admin') && !/^.{8,128}$/u.test(env.ADMIN_PASSWORD?.trim() || '')) return;
     this.app = createApp({
-      store, backups: workerBackups(ctx.storage),
+      passwords: workerPasswords, store, backups: workerBackups(ctx.storage),
       env: { ...env, APP_VERSION: version, TRUST_PROXY: '0', COOKIE_SECURE: '1' },
       serveAsset: assetHandler(env.ASSETS),
       uptime: () => (Date.now() - started) / 1000

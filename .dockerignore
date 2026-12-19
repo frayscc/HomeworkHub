@@ -10,6 +10,7 @@ lib/*
 !scripts/
 scripts/*
 !scripts/backup-db.mjs
+!scripts/reset-admin.mjs
 !fonts/
 fonts/*
 !fonts/LXGWWenKai-UI.woff2

@@ -7,6 +7,7 @@
   <link rel="preload" href="/fonts/LXGWWenKai-UI.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css?v=__APP_VERSION__">
   <script defer src="/workspace-clock.js?v=__APP_VERSION__"></script>
+  <script src="/editor-sync.js?v=__APP_VERSION__"></script>
   <script src="/board-tools.js?v=__APP_VERSION__"></script>
   <script src="/screen-fit.js?v=__APP_VERSION__"></script>
   <script>(function () { var t = localStorage.getItem("hh-theme"); if (t) document.documentElement.dataset.theme = t; })();</script>
@@ -118,7 +119,7 @@
     const cloneEntries = entries => JSON.parse(JSON.stringify(entries || {}));
     const cloneItems = items => JSON.parse(JSON.stringify(items || []));
     const currentClassId = () => state.class?.id || state.user?.classId || classOverride || "default";
-    const draftKey = (classId, date) => `homework-draft:v2:${classId}:${date}`;
+    const draftKey = (classId, date) => `homework-draft:v3:${state.user.username}:${classId}:${date}`;
     const calendarSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M3 9h18M8 2.5v4M16 2.5v4"/></svg>';
 
     function fallbackItems(day) {
@@ -175,8 +176,9 @@
         const data = await res.json();
         observeAppVersion(data.appVersion);
         BoardColors.apply(state.class?.boardTheme, data.today);
-        if (state.subjectLocks && data.today !== state.subjectLocks.date && !state.dirty && !state.saveInFlight) {
+        if (data.today !== state.today && !state.dirty && !state.saveInFlight) {
           await loadState();
+          if (state.dueOpen) await loadDueSummary();
         }
       } catch {}
     }
@@ -349,7 +351,7 @@
       HomeworkDisplay.numberRows(grid);
       screenFit.schedule();
     }
-    function queueRender() { clearTimeout(state.renderTimer); state.renderTimer = setTimeout(render, 120); }
+    function queueRender() { clearTimeout(state.renderTimer); state.renderTimer = setTimeout(() => { if (!state.dirty && !state.saveInFlight) render(true); }, 120); }
 
     function collectItems() {
       const items = [];
@@ -402,6 +404,7 @@
     function currentSnapshot() {
       const items = collectItems();
       return {
+        epoch: state.epoch,
         classId: currentClassId(), date: state.selected, subjects: [...state.subjects],
         items, entries: entriesFromItems(items), revision: state.editRevision,
         baseEntries: cloneEntries(state.editBaseEntries), baseItems: cloneItems(state.editBaseItems)
@@ -414,7 +417,10 @@
       } catch { state.noLocalDraft = true; }
     }
     function clearDraft(snapshot) {
-      try { localStorage.removeItem(draftKey(snapshot.classId, snapshot.date)); }
+      try {
+        const key = draftKey(snapshot.classId, snapshot.date);
+        if (localStorage.getItem(key) === JSON.stringify(snapshot)) localStorage.removeItem(key);
+      }
       catch { /* Browser storage can be disabled while server saves still work. */ }
     }
     function applySavedEntries(snapshot, savedItems) {
@@ -436,42 +442,36 @@
         });
       }
     }
-    async function forceOrAcceptConflict(snapshot, data) {
-      const names = (data.conflicts || []).join("、") || "当前日期";
-      const overwrite = confirm(`${names} 已被其他设备修改。\n\n确定：保留本机内容并覆盖服务器\n取消：采用服务器最新内容`);
-      if (!overwrite) {
-        state.days[snapshot.date] = data.current || { entries: {}, updatedAt: null };
-        clearDraft(snapshot);
-        if (currentClassId() === snapshot.classId && state.selected === snapshot.date) { resetEditBase(); render(true); }
-        setStatus("已采用服务器最新内容", "good");
-        return true;
+    async function resolveConflict(snapshot, { current }) {
+      const items = await EditorSync.reconcile(snapshot, current, state.subjects);
+      if (state.dirty) return false;
+      if (!items) {
+        state.saveBlocked = true;
+        document.getElementById("status").textContent = "待核对";
+        EditorSync.notice("作业尚未同步，请核对冲突。", "继续核对", () => {
+          state.saveBlocked = false;
+          flushPendingSave();
+        });
+        return false;
       }
-      const res = await fetch(`/api/day${cq}`, {
-        method: "PUT", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ date: snapshot.date, subjects: snapshot.subjects, items: snapshot.items })
-      });
-      if (!res.ok) return false;
-      const saved = await res.json();
-      state.days[snapshot.date] = { entries: saved.entries || snapshot.entries, items: saved.items || snapshot.items, updatedAt: saved.updatedAt || null };
-      if (state.dirty) {
-        state.editRevision = saved.updatedAt;
-        state.editBaseEntries = cloneEntries(saved.entries);
-        state.editBaseItems = cloneItems(saved.items);
-        persistDraft(currentSnapshot());
-        return true;
-      }
-      clearDraft(snapshot);
-      if (currentClassId() === snapshot.classId && state.selected === snapshot.date) { resetEditBase(); render(true); }
-      setStatus(TXT.saved, "good");
-      return true;
+      // Make the selected version visible and durable before retrying. A second
+      // concurrent edit must still pass the server revision check.
+      state.days[snapshot.date] = current;
+      resetEditBase();
+      state.days[snapshot.date] = { ...current, items, entries: entriesFromItems(items) };
+      render(true);
+      queueSave();
+      return false;
     }
     async function saveSnapshot(snapshot) {
       persistDraft(snapshot);
       try {
+        if (navigator.onLine === false) throw new Error("offline");
         const res = await fetch(`/api/day${cq}`, {
+          signal: AbortSignal.timeout(12000),
           method: "PUT", headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            date: snapshot.date, subjects: snapshot.subjects, entries: snapshot.entries,
+            date: snapshot.date, epoch: snapshot.epoch,
             items: snapshot.items, revision: snapshot.revision,
             baseEntries: snapshot.baseEntries, baseItems: snapshot.baseItems
           })
@@ -493,11 +493,12 @@
         }
         if (res.status === 409 && data.current) {
           if (state.dirty) return false;
-          return await forceOrAcceptConflict(snapshot, data);
+          return await resolveConflict(snapshot, data);
         }
         const reason = homeworkSaveError(res.status, data.error);
         if (reason) {
           state.saveBlocked = !state.dirty;
+          if (state.saveBlocked) EditorSync.notice(reason, "导出草稿", () => EditorSync.exportDraft(currentSnapshot()));
           const message = reason + (state.noLocalDraft ? "，本地存储不可用，请勿关闭页面" : "，草稿已保留");
           setStatus(message, "bad");
           return false;
@@ -506,13 +507,17 @@
         const savedEntries = data.entries || snapshot.entries;
         const savedItems = data.items || snapshot.items;
         state.days[snapshot.date] = { entries: savedEntries, items: savedItems, updatedAt: data.updatedAt || null };
-        applySavedEntries(snapshot, savedItems);
+        const merged = EditorSync.changed(snapshot.items, savedItems, state.subjects);
+        if (merged && !state.dirty) render(true);
+        else applySavedEntries(snapshot, savedItems);
         if (currentClassId() === snapshot.classId && state.selected === snapshot.date) {
-          state.editRevision = data.updatedAt || null;
-          state.editBaseEntries = cloneEntries(savedEntries);
-          state.editBaseItems = cloneItems(savedItems);
+          // New keystrokes are based on the sent draft, before the merge.
+          const rebase = merged && state.dirty;
+          state.editRevision = rebase ? null : data.updatedAt || null;
+          state.editBaseEntries = cloneEntries(rebase ? snapshot.entries : savedEntries);
+          state.editBaseItems = cloneItems(rebase ? snapshot.items : savedItems);
         }
-        if (!state.dirty) clearDraft(snapshot);
+        if (!state.dirty) { clearDraft(snapshot); EditorSync.notice(); }
         else persistDraft(currentSnapshot());
         if (!state.dirty) setStatus(TXT.saved, "good");
         return true;
@@ -526,17 +531,23 @@
       clearTimeout(state.saveTimer); state.saveTimer = null;
       while (state.saveInFlight) await state.saveInFlight;
       if (state.saveBlocked && state.dirty) return false;
-      if (!state.dirty || !isEditable(state.selected)) return true;
+      if (!state.dirty) return true;
+      if (!isEditable(state.selected)) return false;
       const snapshot = currentSnapshot();
       state.dirty = false;
       state.saveInFlight = saveSnapshot(snapshot);
       const ok = await state.saveInFlight;
       state.saveInFlight = null;
       if (!ok) state.dirty = true;
-      if (state.dirty && !state.saveBlocked && !state.saveTimer) state.saveTimer = setTimeout(() => { state.saveTimer = null; flushPendingSave(); }, ok ? 200 : 2000);
+      const delay = EditorSync.retryDelay(state, ok);
+      if (state.dirty && !state.saveBlocked && !state.saveTimer) state.saveTimer = setTimeout(() => { state.saveTimer = null; flushPendingSave(); }, delay);
       return ok && !state.dirty;
     }
+    window.addEventListener("online", () => {
+      if (state.dirty && !state.saveBlocked) flushPendingSave();
+    });
     function queueSave() {
+      EditorSync.notice();
       state.saveBlocked = false;
       HomeworkDisplay.numberRows(grid);
       if (!isEditable(state.selected)) return;
@@ -597,7 +608,7 @@
         if (res.status === 401 || res.status === 403) { location.href = "/login.html?next=/classroom.html"; return; }
         if (!res.ok) throw new Error("due items");
         const data = await res.json();
-        state.today = data.today || state.today;
+        if (data.today && state.today !== data.today) await loadState();
         state.dueDate = data.date || state.today;
         state.dueItems = data.items || [];
         observeAppVersion(data.appVersion);
@@ -656,10 +667,21 @@
     }
     function restoreDraft() {
       try {
-        const raw = localStorage.getItem(draftKey(currentClassId(), state.selected));
+        const key = draftKey(currentClassId(), state.selected);
+        const legacy = `homework-draft:v2:${currentClassId()}:${state.selected}`;
+        const raw = localStorage.getItem(key) || localStorage.getItem(legacy);
         if (!raw) return false;
         const draft = JSON.parse(raw);
         if (draft.classId !== currentClassId() || draft.date !== state.selected || (!draft.entries && !draft.items)) return false;
+        if ((draft.epoch || "") !== state.epoch || !isEditable(state.selected) ||
+            draft.items?.some(i => !state.subjects.includes(i.subject))) {
+          EditorSync.notice("有旧草稿未写入，请导出并交给老师核对。", "导出草稿", () => EditorSync.exportDraft(draft));
+          return false;
+        }
+        if (!localStorage.getItem(key)) {
+          localStorage.setItem(key, raw);
+          localStorage.removeItem(legacy);
+        }
         const serverDay = state.days[state.selected] || { entries: {}, items: [], updatedAt: null };
         const draftItems = Array.isArray(draft.items) ? cloneItems(draft.items) : fallbackItems({ entries: draft.entries });
         const draftEntries = draft.entries || entriesFromItems(draftItems);
@@ -746,17 +768,30 @@
       BoardColors.apply(data.class?.boardTheme, state.today);
       state.subjects = data.subjects || [];
       Object.assign(state.days, data.days || {});
+      state.epoch = data.epoch || "";
       state.subjectLocks = data.subjectLocks;
       state.class = data.class || null;
-      resetEditBase(); render(changedDay); migrateLegacyDraft(); restoreDraft();
-      setStatus(TXT.connected, "good");
+      resetEditBase(); render(changedDay); migrateLegacyDraft();
+      if (!restoreDraft() && state.selected === state.today) {
+        try {
+          const previous = JSON.parse(localStorage.getItem(draftKey(currentClassId(), addDays(state.today, -1))));
+          if (previous) EditorSync.notice("昨日有未同步的作业，请交给老师核对。", "导出草稿", () => EditorSync.exportDraft(previous));
+        } catch {}
+      }
+      if (!state.dirty) setStatus(TXT.connected, "good");
     }
     function connectEvents() {
       const es = new EventSource(`/api/events${cq}`);
-      es.onopen = () => setStatus(TXT.realtime, "good");
+      es.onopen = () => !state.dirty && !state.saveInFlight && setStatus(TXT.realtime, "good");
       es.onmessage = event => {
         const payload = JSON.parse(event.data);
         const update = payload.type === "state" ? payload.state : payload;
+        if (update.today && state.today && update.today !== state.today) {
+          if (!state.dirty && !state.saveInFlight) loadState().then(() => {
+            if (state.dueOpen) loadDueSummary();
+          }).catch(() => {});
+          return;
+        }
         if (update.tomorrow) state.tomorrow = update.tomorrow;
         BoardColors.apply(update.class?.boardTheme || state.class?.boardTheme, update.today || state.today);
         if (payload.type === "class" && payload.class?.boardTheme) {
@@ -766,11 +801,11 @@
         if (payload.type === "state") {
           observeAppVersion(payload.state.appVersion);
           state.today = payload.state.today || state.today;
-          state.subjects = payload.state.subjects || state.subjects;
+          if (!state.dirty && !state.saveInFlight) state.subjects = payload.state.subjects || state.subjects;
           Object.assign(state.days, payload.state.days || {});
           receiveSubjectLocks(payload.state.subjectLocks);
           state.class = payload.state.class || state.class;
-          if (!state.dirty && !state.saveInFlight) { resetEditBase(); queueRender(); }
+          if (!state.dirty && !state.saveInFlight) { resetEditBase(); render(true); }
           if (state.dueOpen) loadDueSummary();
         } else {
           observeAppVersion(payload.appVersion);
@@ -779,7 +814,7 @@
             screenFit.schedule();
             const editingSameDay = state.selected === payload.date && (state.dirty || state.saveInFlight);
             if (!editingSameDay) state.days[payload.date] = payload.day;
-            if (state.selected === payload.date && !editingSameDay) { resetEditBase(); queueRender(); }
+            if (state.selected === payload.date && !editingSameDay) { resetEditBase(); render(true); }
           } else if (payload.type === "subject-locks") {
             receiveSubjectLocks(payload.subjectLocks);
           } else if (payload.type === "subjects") {
@@ -791,7 +826,7 @@
           if (state.dueOpen) loadDueSummary();
         }
       };
-      es.onerror = () => setStatus(TXT.retry, "bad");
+      es.onerror = () => !state.dirty && !state.saveInFlight && setStatus(TXT.retry, "bad");
     }
 
     state.selected = todayStr();

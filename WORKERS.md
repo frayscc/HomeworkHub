@@ -48,9 +48,15 @@ npm run workers:deploy -- --secrets-file .worker-secrets.json
 4. [Cron](https://developers.cloudflare.com/workers/configuration/cron-triggers/) 每分钟触发一次任务检查。作业推送和自动备份按 `TZ` 执行，默认 `Asia/Shanghai`。先检查时区和接收群，再启用定时发送。切换部署时，请先停用旧实例的定时发送。
 5. 实际可用容量和成本取决于站点流量、持续连接、数据库读写与备份大小。正式使用前用自己的账号检查 [Workers 限制](https://developers.cloudflare.com/workers/platform/limits/) 和 [Durable Objects 用量](https://developers.cloudflare.com/durable-objects/platform/pricing/)。大校或大批量数据需先压测。
 
+## 运行时与密码兼容
+
+实际托管环境可能拒绝原生 PBKDF2 的 120000 次迭代，表现为新站点首次请求返回 500。1.0.0 使用随包提供的兼容实现，沿用原有密码和 PIN 记录格式。部署时请使用锁文件安装依赖。账号规模、设备连接数和备份量增大时应检查 CPU 和存储用量。
+
 ## 备份与离线恢复
 
 在「数据备份」手动创建或开启每日快照，下载时输入当前管理员密码。最近 7 份自动快照和全部手动快照与业务数据存于同一个 [SQLite Durable Object](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)。请定期另存到其他设备。JSON 含密码哈希、PIN 哈希和推送配置，应按敏感文件保管。快照不包含登录会话，备份也不会嵌套旧备份。
+
+同一站点可由内置 admin 在「数据备份」恢复列表中的快照，步骤及影响见[本站恢复说明](./DEPLOY.md#在后台恢复本站备份)。大快照恢复需要额外的内存和存储空间，应先保留异地副本。
 
 如需恢复到本地或 Docker，请在装好依赖的项目目录执行以下命令，输出路径须为尚不存在的新文件。
 
@@ -58,4 +64,4 @@ npm run workers:deploy -- --secrets-file .worker-secrets.json
 npm run snapshot:convert -- /path/to/snapshot.json /path/to/recovered.db
 ```
 
-转换工具检查快照格式、必需字段、外键和 SQLite 完整性。生成的副本暂停定时推送和自动备份。先在独立目录验证，再停服、完整备份原数据目录，并将新文件作为干净数据卷中的 `homework.db` 启动，避免混入旧的 WAL 文件。重新登录后检查班级、历史作业和 PIN，确认无重复推送风险后再启用计划。后台未提供直接覆盖线上数据库或把 Docker 数据导入 Workers 的入口。
+转换工具检查快照格式、必需字段、外键和 SQLite 完整性。生成的副本暂停定时推送和自动备份。先在独立目录验证，再停服、完整备份原数据目录，并将新文件作为干净数据卷中的 `homework.db` 启动，避免混入旧的 WAL 文件。重新登录后检查班级、历史作业和 PIN，确认无重复推送风险后再启用计划。后台仅接受本站现有快照，不接受上传任意文件，也不提供从 Docker 导入 Workers 的入口。

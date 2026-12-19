@@ -30,6 +30,8 @@ npm run lint
 npm test
 npm run workers:check
 npm run test:workers
+npx playwright install chromium --only-shell
+npm run test:browser
 npm audit --audit-level=high
 docker compose config -q
 docker compose -f docker-compose.proxy.yml config -q
@@ -43,5 +45,5 @@ git diff --cached --check
 
 - 同步 `package.json`、锁文件、两份 Compose 配置、示例环境变量和版本记录。检查 README 中的部署按钮和安全报告链接是否指向正式仓库。
 - 使用空目录验证首次安装，再用测试库检查上一版本的登录、学科 PIN、上交日期和备份。审核首个提交、标签作者、工作流日志和镜像元数据中的个人信息。
-- Docker 发布默认关闭。仅在确定唯一发行仓库后设置 Actions 变量 `ENABLE_DOCKER_PUBLISH=true` 和 Secrets `DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN`。发布工作流只接受与包版本一致的 `vX.Y.Z` 标签。稳定版本生成完整版本、次版本、短 SHA 和 latest 标签。普通分支推送不会发布镜像。
+- Docker 发布默认关闭。仅在确定唯一发行仓库后设置 Actions 变量 `ENABLE_DOCKER_PUBLISH=true` 和 Secrets `DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN`。发布工作流只接受与包版本一致的 `vX.Y.Z` 标签。稳定版本生成完整版本、次版本、短 SHA 和 latest 标签。普通分支推送不会发布镜像。两个架构验证通过后，工作流才会为该标签创建缺失的 GitHub Release。
 - 当前发布工作流关闭了自动构建证明和构建记录上传，以免事件载荷携带作者邮箱。恢复证明前应检查其中的个人信息。不要用构建参数传入密钥。

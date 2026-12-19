@@ -771,3 +771,16 @@ html[data-theme="dark"] .theme-toggle .i-moon { display: none; }
   .side .side-foot { margin: 0; flex-direction: row; }
   .col-2 { grid-template-columns: 1fr; }
 }
+
+.sync-dialog, #sync-notice {
+  width:min(92vw, 560px); max-height:85vh; padding:20px; border-radius:18px;
+  background:var(--panel); color:var(--ink, #242d26); border:1px solid var(--line);
+  box-shadow:0 14px 48px #16261735; font:inherit;
+}
+.sync-dialog { margin:auto; }
+.sync-dialog::backdrop { background:#10191066; }
+.sync-dialog pre { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; padding:12px; background:#85987a20; margin:6px 0 16px; }
+.sync-dialog p { margin:8px 0 14px; }
+.sync-dialog form, #sync-notice { display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; align-items:center; }
+.sync-dialog button, #sync-notice button { background:var(--accent-deep); color:var(--accent-on); border-radius:12px; border:0; padding:10px 14px; font:inherit; cursor:pointer; }
+#sync-notice { position:fixed; z-index:1000; bottom:18px; left:50%; transform:translateX(-50%); }
