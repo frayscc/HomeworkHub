@@ -19,7 +19,7 @@
     "node": ">=20"
   },
   "devDependencies": {
-    "eslint": "^9.39.4",
+    "eslint": "^10.17.0",
     "wrangler": "4.176.0"
   },
   "dependencies": {
