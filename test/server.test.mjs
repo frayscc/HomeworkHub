@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createPrivateKey, randomBytes, sign, verify } from 'node:crypto';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
@@ -54,7 +54,7 @@ async function stopServer() {
     proc.kill('SIGTERM');
     await new Promise(r => proc.on('exit', r));
   }
-  if (dataDir) await rm(dataDir, { recursive: true, force: true });
+  if (dataDir) await rm(dataDir, { recursive: true, force: true, maxRetries: 5 });
 }
 
 function cookieFrom(res) {
@@ -520,6 +520,50 @@ test('push settings persist per class, omit credentials, and enforce the channel
   const { schedule } = await wecom.json();
   assert.equal(schedule.hasWebhook, true);
   assert.equal(Object.hasOwn(schedule, 'webhook'), false);
+});
+
+test('QQ binding requires a teacher, a live code and a signed group mention', async () => {
+  const { cookie } = await login('push_head', 'push-head-pass');
+  const path = '/api/qq/binding';
+  const start = () => api(path, { method:'POST', cookie, body:{} });
+  for (const other of [await login('admin', ADMIN_PASSWORD), await login('classroom1', 'pass1234')]) {
+    assert.equal((await api(path, { method:'POST', cookie:other.cookie, body:{} })).status, 403);
+  }
+  assert.equal((await api(path+'?class=default', { method:'POST', cookie, body:{} })).status, 403);
+  const cancelled = await (await start()).json();
+  assert.equal((await api(path+'?id='+cancelled.id, { cookie, method:'DELETE' })).status, 200);
+  const attempt = await (await start()).json();
+  assert.ok(attempt.id && attempt.code);
+  assert.ok(!JSON.stringify(attempt).includes('test-secret'));
+  const status = async () => (await api(path+'?id='+attempt.id, {cookie})).json();
+  const key = createPrivateKey({format:'der',type:'pkcs8',key:Buffer.concat([
+    Buffer.from('302e020100300506032b657004220420','hex'),Buffer.from('test-secret'.repeat(3).slice(0,32))
+  ])});
+  const ts = String(Math.floor(Date.now()/1000));
+  const callback = (payload, overrides = {}) => {
+    const body = JSON.stringify(payload, null, 2);
+    return fetch(base+'/api/qq/webhook',{method:'POST',body,headers:{
+      'content-type':'application/json','x-bot-appid':'123456','x-signature-timestamp':ts,
+      'x-signature-ed25519':sign(null,Buffer.from(ts+body),key).toString('hex'),...overrides
+    }});
+  };
+  const challenge = await (await callback({op:13,d:{event_ts:ts,plain_token:'QQtoken42'}})).json();
+  assert.equal(challenge.plain_token,'QQtoken42');
+  assert.ok(verify(null,Buffer.from(ts+'QQtoken42'),key,Buffer.from(challenge.signature,'hex')));
+  const event = {op:0,t:'GROUP_AT_MESSAGE_CREATE',d:{content:' /绑定 '+attempt.code,group_openid:'QQ_NEW_123456'}};
+  await callback({...event,d:{...event.d,content:'绑定 '+cancelled.code}});
+  await callback({...event,t:'GROUP_MESSAGE_CREATE'});
+  await callback(event,{'x-bot-appid':'654321'});
+  assert.equal((await callback(event,{'x-signature-ed25519':'00'.repeat(64)})).status,403);
+  assert.equal((await status()).bound,false);
+  assert.equal((await callback(event)).status,200);
+  await callback({...event,d:{...event.d,group_openid:'ANOTHER_GROUP'}});
+  const result = await status();
+  assert.ok(result.bound);
+  assert.equal(result.schedule.groupOpenid,event.d.group_openid);
+  assert.equal(result.schedule.active,false);
+  assert.equal(result.schedule.time,'17:30');
+  assert.ok(!JSON.stringify(result).includes('test-secret'));
 });
 
 test('concurrent edits to different subjects are merged without data loss', async () => {

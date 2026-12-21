@@ -186,8 +186,24 @@
             <h3>QQ 开放平台机器人</h3>
             <label>AppID<input id="qq-app-id" class="text-input" inputmode="numeric" autocomplete="off"></label>
             <label>AppSecret<input id="qq-app-secret" class="text-input" type="password" autocomplete="new-password"></label>
-            <label>群 OpenID<input id="qq-group-openid" class="text-input" autocomplete="off" placeholder="填写群事件中的 group_openid"></label>
             <p class="hint" data-push-config></p>
+            <div class="divider">
+              <div class="field-row">
+                <button type="button" class="btn" id="qq-bind">自动绑定 QQ 群</button>
+                <span id="qq-bound" class="hint"></span>
+              </div>
+              <p id="qq-bind-status" class="hint" role="status">生成绑定码后，在目标群里 @机器人 并发送绑定指令。</p>
+              <div class="field-row hidden" id="qq-instruction">
+                <input class="text-input" aria-label="绑定指令" id="qq-command" readonly>
+                <button type="button" class="btn sm" id="qq-copy">复制指令</button>
+              </div>
+              <details id="qq-callback-help">
+                <summary>首次使用 · 配置 QQ 回调地址</summary>
+                <p class="hint">先生成绑定码，再到 QQ 开放平台为机器人配置以下公网 HTTPS 回调地址，订阅「群 @机器人」事件。多个班共用同一机器人时只需配置一次。已有其他回调时请先确认能否更换。</p>
+                <input id="qq-callback" class="text-input" aria-label="QQ 回调地址" readonly>
+              </details>
+            </div>
+            <label>群 OpenID（自动填入或手动填写）<input id="qq-group-openid" class="text-input" autocomplete="off" placeholder="绑定成功后自动填入"></label>
           </div>
         </div>
         <template id="push-actions">
@@ -1204,6 +1220,78 @@
     };
 
     // ---- push ----
+    const bindButton = document.getElementById("qq-bind");
+    const bindPanel = bindButton.closest("[data-channel]");
+    const bindStatus = document.getElementById("qq-bind-status");
+    const command = document.getElementById("qq-command");
+    const callback = document.getElementById("qq-callback");
+    callback.value = location.origin + "/api/qq/webhook";
+    callback.onclick = () => callback.select();
+    document.getElementById("qq-copy").onclick = async event => {
+      const button = event.currentTarget;
+      try {
+        await navigator.clipboard.writeText(command.value);
+        button.textContent = "已复制";
+      } catch { command.select(); button.textContent = "请手动复制"; }
+    };
+    let binding;
+    function finishBinding(message, schedule) {
+      clearTimeout(binding?.timer);
+      binding = null;
+      bindButton.textContent = "自动绑定 QQ 群";
+      bindStatus.textContent = message;
+      command.value = "";
+      document.getElementById("qq-instruction").classList.add("hidden");
+      bindPanel.querySelectorAll("#qq-app-id,#qq-app-secret,#qq-group-openid,[data-push-action]").forEach(el => el.disabled = false);
+      if (schedule) {
+        document.getElementById("qq-group-openid").value = schedule.groupOpenid;
+        document.getElementById("qq-app-secret").value = "";
+        document.getElementById("qq-bound").textContent = "已绑定";
+        bindPanel.querySelector("[data-push-config]").textContent = schedule.hasAppSecret ? "已保存 AppSecret，留空保留。" : "正在使用服务器的机器人凭据。";
+      }
+    }
+    async function checkBinding(job, cancel = false) {
+      clearTimeout(job.timer);
+      const seq = ++job.seq;
+      try {
+        const res = await fetch(job.url, { method: cancel ? "DELETE" : "GET", signal: AbortSignal.timeout(8000) });
+        const data = await res.json();
+        if (binding !== job || job.seq !== seq) return;
+        if (!res.ok) return finishBinding(data.error || "绑定已失效，请重新生成。");
+        if (data.cancelled) return finishBinding("已取消绑定，原配置未变。");
+        if (data.bound) return finishBinding("已绑定并保存 QQ 群。推送开关和时间保持不变。", data.schedule);
+        bindStatus.textContent = "请在目标群里 @机器人，再粘贴下方指令。绑定码 10 分钟内有效，仅可使用一次。";
+      } catch {
+        if (binding !== job || job.seq !== seq) return;
+        bindStatus.textContent = "暂时无法确认绑定状态，正在重试…";
+      }
+      job.timer = setTimeout(() => checkBinding(job), 2500);
+    }
+    bindButton.onclick = async () => {
+      if (binding) return checkBinding(binding, true);
+      if (document.getElementById("qq-group-openid").value &&
+          !confirm("绑定成功后将替换本班原有的 QQ 群，后续推送将发到新群。继续吗？")) return;
+      const appId = document.getElementById("qq-app-id").value.trim();
+      const appSecret = document.getElementById("qq-app-secret").value.trim();
+      const url = "/api/qq/binding?" + cq();
+      bindButton.disabled = true;
+      bindPanel.querySelectorAll("#qq-app-id,#qq-app-secret,#qq-group-openid,[data-push-action]").forEach(el => el.disabled = true);
+      try {
+        const res = await fetch(url, { method:"POST", headers:{"content-type":"application/json"},
+          body: JSON.stringify({ appId, appSecret: appSecret || undefined }), signal: AbortSignal.timeout(10000) });
+        const data = await res.json();
+        if (!res.ok) return finishBinding(data.error || "无法生成绑定码。");
+        binding = { url:url+"&id="+data.id, seq:0 };
+        bindButton.textContent = "取消绑定";
+        command.value = "绑定 " + data.code;
+        document.getElementById("qq-copy").textContent = "复制指令";
+        document.getElementById("qq-instruction").classList.remove("hidden");
+        if (!document.getElementById("qq-group-openid").value) document.getElementById("qq-callback-help").open = true;
+        bindStatus.textContent = "等待群消息…";
+        checkBinding(binding);
+      } catch { finishBinding("无法生成绑定码，请检查网络后重试。"); }
+      finally { bindButton.disabled = false; }
+    };
     const pushPanels = [...document.querySelectorAll("[data-channel]")];
     for (const panel of pushPanels) {
       panel.append(document.getElementById("push-actions").content.cloneNode(true));
@@ -1220,6 +1308,7 @@
         get("#qq-app-id").value = schedule.appId || "";
         get("#qq-app-secret").value = "";
         get("#qq-group-openid").value = schedule.groupOpenid || "";
+        get("#qq-bound").textContent = schedule.groupOpenid ? "已绑定" : "未绑定";
         get("[data-push-config]").textContent = schedule.hasAppSecret ? "已保存 AppSecret，留空保留。" :
           schedule.appConfigured ? "正在使用服务器的旧版机器人凭据。" : "请填写 QQ 机器人的配置。";
       } else {
@@ -1445,7 +1534,7 @@
       "user.create": "创建账号", "user.update": "修改账号资料", "user.upsert": "创建或更新账号", "user.delete": "删除账号", "password.change": "修改本人密码",
       "password.reset": "重置账号密码", "wecom.send": "推送企业微信", "wecom.send_scheduled": "定时推送企业微信",
       "wecom.schedule": "修改企业微信推送计划", "qq.send": "推送 QQ 群", "qq.send_scheduled": "定时推送 QQ 群",
-      "qq.schedule": "修改 QQ 推送计划"
+      "qq.schedule": "修改 QQ 推送计划", "qq.bind_start": "发起 QQ 群绑定", "qq.bind": "绑定 QQ 群"
     };
     let auditRequest = 0;
     let auditRows = [];

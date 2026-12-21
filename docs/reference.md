@@ -56,6 +56,8 @@
 | GET/PUT | `/api/wecom/schedule` | 班主任 | 定时推送配置 |
 | POST | `/api/qq/send-text` | admin / 教师 | 发送 QQ 群文字作业或临时通知 |
 | GET/PUT | `/api/qq/schedule` | 班主任 | QQ 凭据、群 OpenID 与推送配置 |
+| POST/GET/DELETE | `/api/qq/binding` | 班主任 | 生成、查询或取消本班的一次性绑定指令，查询与取消时传入 `id` |
+| POST | `/api/qq/webhook` | QQ 开放平台 | 处理回调地址验证，仅签名有效且绑定码匹配的群 @ 消息可写入绑定 |
 
 ## Docker / Node.js 数据持久化
 

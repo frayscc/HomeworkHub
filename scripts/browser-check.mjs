@@ -2,7 +2,7 @@
 // Exercise the real UI against a disposable loopback server and fake accounts.
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createPrivateKey, randomBytes, sign } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -79,6 +79,28 @@ try {
   await teacher.fill('#subject-pin-input','638152');
   await teacher.click('.subject-pin-dialog [type=submit]');
   await teacher.waitForSelector('[aria-label="数学：重设 PIN"]');
+  await teacher.click('#nav [data-p=push]');
+  await teacher.fill('#qq-app-id','123456');
+  const qqSecret = randomBytes(16).toString('hex');
+  await teacher.fill('#qq-app-secret',qqSecret);
+  await teacher.click('#qq-bind');
+  await teacher.waitForSelector('#qq-command');
+  const content = await teacher.inputValue('#qq-command');
+  const url = await teacher.inputValue('#qq-callback');
+  assert.equal(url,baseURL+'/api/qq/webhook');
+  const raw = JSON.stringify({ op:0,t:'GROUP_AT_MESSAGE_CREATE',d:{ content,group_openid:'QQ_TEST_GROUP' } });
+  const ts = String(Math.floor(Date.now()/1000));
+  const signingKey = createPrivateKey({format:'der',type:'pkcs8',key:Buffer.concat([
+    Buffer.from('302e020100300506032b657004220420','hex'),Buffer.from(qqSecret)
+  ])});
+  const hook = await fetch(url,{method:'POST',body:raw,headers:{'content-type':'application/json',
+    'x-bot-appid':'123456','x-signature-timestamp':ts,
+    'x-signature-ed25519':sign(null,Buffer.from(ts+raw),signingKey).toString('hex')}});
+  assert.equal(hook.status,200);
+  await teacher.waitForSelector('#qq-bound:text("已绑定")');
+  assert.equal(await teacher.inputValue('#qq-group-openid'),'QQ_TEST_GROUP');
+  assert.equal(await teacher.inputValue('#qq-app-secret'),'');
+  console.log('Head teacher QQ group binding passed');
   await teacher.context().close();
   console.log('Head teacher PIN settings passed');
   const page = await session('entry',entryPass,1366,768);
