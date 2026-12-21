@@ -1,17 +1,16 @@
 /* Management workspace */
 .console [data-channel="qq"] .topline { margin-bottom:0; }
-#qq-binding[hidden], #qm-guide[hidden], #qm-guide [hidden], #qm-status[hidden], #qq-bound[hidden], .qm-admin [hidden] {display:none!important}
-.qm-admin {margin-bottom:18px; overflow-wrap:anywhere}
-.qm-admin summary {cursor:pointer; padding:10px 0; font-weight:600}
-.qm-admin .tag {margin-left:8px}
-.qm-row {display:flex; align-items:center; flex-wrap:wrap; gap:10px; padding:12px 0; border-top:1px solid var(--line)}
-.qm-row span {flex:1 1 180px}
-#qm-log {max-height:250px; overflow:auto}
-#qm-guide p {margin:0; overflow-wrap:anywhere}
-#qm-guide .field-row {flex-wrap:wrap}
-#qm-guide button,.qm-admin button {min-height:44px}
-#qm-pin {text-transform:uppercase; letter-spacing:.12em; margin-bottom:10px}
-#qm-guide .link,.qm-admin .link {text-decoration:underline}
+#robot-panel [hidden], #robot-panel[hidden] {display:none!important}
+#robot-picker {flex:1 1 140px;min-width:0}
+#robot-panel .field-row,#robot-admin .field-row {flex-wrap:wrap}
+#robot-avatar {border-radius:50%;object-fit:cover}
+#robot-qr {width:min(100%,240px);height:auto;justify-self:center;image-rendering:pixelated}
+#robot-admin {margin-bottom:18px}
+#robot-admin summary {cursor:pointer;font-weight:600;padding:10px 0}
+#robot-admin .field-row {padding:14px 0;border-top:1px solid var(--line)}
+#robot-admin .field-row span {flex:1 1 210px;overflow-wrap:anywhere}
+#robot-admin input {flex:0 1 180px}
+#robot-info:empty {display:none}
 #qq-binding [hidden] { display:none !important; }
 #qq-binding { display:grid; gap:10px; min-width:0; overflow-wrap:anywhere; }
 #qq-binding :is(button,select,.text-input) { min-height:44px; }

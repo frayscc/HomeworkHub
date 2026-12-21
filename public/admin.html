@@ -7,7 +7,7 @@
   <link rel="preload" href="/fonts/LXGWWenKai-UI.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css?v=__APP_VERSION__">
   <link rel="stylesheet" href="/admin.css?v=__APP_VERSION__">
-  <script src="/qmsg.js?v=__APP_VERSION__"></script>
+  <script src="/robots.js?v=__APP_VERSION__"></script>
   <script src="/group-binding.js?v=__APP_VERSION__"></script>
   <script src="/editor-sync.js?v=__APP_VERSION__"></script>
   <script src="/board-tools.js?v=__APP_VERSION__"></script>
@@ -185,30 +185,25 @@
             <p class="hint" data-push-config></p>
           </div>
           <div class="panel stack" data-channel="qq">
-            <div class="topline"><h3>QQ 群推送</h3><span class="tag" id="qm-status" hidden></span><span class="tag" id="qq-bound">读取中</span></div>
-            <label>推送方式<select class="text-input" id="qm-provider"><option value="qq_official">QQ 官方机器人</option><option value="qmsg">Qmsg酱公共机器人</option></select></label>
-            <div id="qm-guide" class="qq-box" hidden>
-              <strong id="qm-target"></strong>
-              <p class="hint" id="qm-last"></p>
-              <div id="qm-existing" class="field-row">
-                <button class="btn" id="qm-test">测试发送</button><button class="btn" id="qm-change">更换群</button><button class="btn" id="qm-unlink">解除绑定</button>
+            <div class="topline"><h3>QQ 群推送</h3><span class="tag" id="qq-bound">读取中</span></div>
+            <div id="robot-panel" class="stack">
+              <label id="robot-class-row" hidden>管理班级<select class="text-input" id="robot-class"></select></label>
+              <div class="field-row">
+                <img id="robot-avatar" hidden width="44" height="44" alt="" referrerpolicy="no-referrer">
+                <select class="text-input" aria-label="选择机器人" id="robot-picker"></select>
+                <button class="btn" id="robot-add">扫码绑定机器人</button>
               </div>
-              <div class="stack" id="qm-apply-box">
-                <a class="link" id="qm-invite" target="_blank" rel="noopener noreferrer">用手机 QQ 邀请机器人入群 ↗</a>
-                <p class="hint">先邀请机器人到班级群。提交群号后，学校管理员会在平台绑定群并发送验证口令。</p>
-                <label>班级 QQ 群号<input class="text-input" id="qm-group" inputmode="numeric" maxlength="12"></label>
-                <button id="qm-apply" class="btn primary">提交绑定申请</button>
+              <div class="field-row" id="robot-actions" hidden>
+                <button class="btn" id="robot-renew">重新授权</button>
+                <button class="btn" id="robot-remove">移除机器人</button>
               </div>
-              <div class="stack" id="qm-progress" hidden>
-                <p id="qm-request"></p>
-                <div id="qm-challenge" hidden>
-                  <label>群内口令<input id="qm-pin" class="text-input" placeholder="八位英文字母" maxlength="8" autocomplete="off"></label>
-                  <button class="btn primary" id="qm-confirm">验证并启用定时推送</button>
-                </div>
-                <button class="btn" id="qm-cancel">取消申请</button>
+              <div class="qq-box" id="robot-scan" hidden>
+                <strong>使用手机 QQ 扫码</strong>
+                <img id="robot-qr" hidden alt="腾讯官方授权二维码">
+                <p class="hint">请在腾讯页面创建或选择自己的机器人，按提示完成认证。授权页可能显示「第三方机器人」。不要分享二维码。</p>
+                <div class="field-row"><button class="btn" id="robot-refresh">重新扫码</button><button class="btn" id="robot-cancel">取消</button></div>
               </div>
-              <p id="qm-notice" role="status" class="hint"></p>
-              <button class="link" id="qm-reload">刷新状态</button>
+              <p class="hint" role="status" id="robot-info"></p>
             </div>
             <div id="qq-binding">
               <p id="qq-group"></p>
@@ -275,26 +270,12 @@
           <div><h2>班级管理</h2><div class="sub">进入班级后可管理班主任和录入账号</div></div>
           <div class="grp"><span class="pill" id="class-count">共 0 个班级</span></div>
         </div>
-        <details class="panel qm-admin" data-admin="1" id="qm-admin">
-          <summary>Qmsg酱公共机器人 <span id="qm-count" class="tag">全校推送</span></summary>
-          <div class="stack">
-            <p class="hint">用学校账号登录 <a class="link" href="https://qmsg.zendee.cn/user" target="_blank" rel="noreferrer">Qmsg酱控制台 ↗</a>，按提示绑定机器人。收到申请后，复制群号到控制台添加并绑定，再回来发送验证口令。</p>
-            <details id="qm-settings"><summary>服务设置与测试</summary>
-              <div class="stack">
-                <label class="check-row"><input type="checkbox" id="qm-enabled"> 启用全校 Qmsg酱服务</label>
-                <label>API Key<input id="qm-key" class="text-input" type="password" autocomplete="new-password"></label>
-                <label>机器人邀请链接<input id="qm-link" class="text-input" type="url" placeholder="https://qun.qq.com/…"></label>
-                <button id="qm-save" class="btn primary">保存服务设置</button>
-                <label>已在平台绑定的测试群号<input class="text-input" inputmode="numeric" id="qm-test-group"></label>
-                <button class="btn" id="qm-admin-test">向测试群发送消息</button>
-              </div>
-            </details>
-            <div class="topline"><h3>班级申请与状态</h3><button class="btn sm" id="qm-refresh">刷新</button></div>
-            <p role="status" class="hint" id="qm-feedback"></p>
-            <button class="btn" id="qm-batch" hidden>向选中的已处理群发送口令</button>
-            <div id="qm-rows"></div>
-            <h3>近期推送与失败记录</h3><div id="qm-log" class="hint"></div>
-          </div>
+        <details id="robot-admin" class="panel" data-admin="1">
+          <summary>QQ 机器人与班级授权</summary>
+          <p class="hint">每班的班主任默认可管理本班推送。可额外授权一名班主任管理此班的 QQ 群绑定和定时计划，不开放作业或账号权限。</p>
+          <button class="btn" id="robot-reload">刷新状态</button>
+          <p class="hint" id="robot-feedback" role="status"></p>
+          <div id="robot-list"></div>
         </details>
         <div class="col-2">
           <form class="panel stack" id="class-form" data-admin="1">
@@ -571,8 +552,8 @@
       if (key === "audit") loadAudit();
       if (key === "entry") entryList.querySelectorAll("textarea").forEach(autosize);
       if (key === "subjects") updateSubjectStats();
-      if (key === "push") { if (!qm.showing()) groupBinding.open(); else qm.refresh(); }
-      if (key === "classes" && isAdmin()) qm.admin();
+      if (key === "push") { groupBinding.open(); robotUI.load(); }
+      if (key === "classes" && isAdmin()) robotUI.admin();
       workspace.load(key);
       window.scrollTo(0, 0);
     }
@@ -1290,8 +1271,11 @@
     };
 
     // ---- push ----
-    const groupBinding = createGroupBinding({cq, apply:schedule => setPushPanel(document.querySelector('[data-channel="qq"]'),schedule)});
-    const qm = createQmsgGuide({cq,groupBinding,apply:s=>setPushPanel(document.querySelector('[data-channel="qq"]'),s)});
+    const qqPanel=document.querySelector('[data-channel="qq"]');
+    const applyQq=s=>setPushPanel(qqPanel,s);
+    const qqQuery=()=>"class="+encodeURIComponent(document.getElementById("robot-class").value || state.classId);
+    const groupBinding=createGroupBinding({cq:qqQuery,apply:applyQq});
+    const robotUI=createRobotUI({cq:qqQuery,groupBinding,apply:applyQq,home:()=>state.classId});
     const pushPanels = [...document.querySelectorAll("[data-channel]")];
     for (const panel of pushPanels) {
       panel.append(document.getElementById("push-actions").content.cloneNode(true));
@@ -1305,7 +1289,7 @@
       get("[data-push-enabled]").checked = schedule.enabled;
       get("[data-push-time]").value = schedule.time;
       if (panel.dataset.channel === "qq") {
-        qm.render(schedule);
+        robotUI.render(schedule);
       } else {
         get("#wecom-webhook").value = "";
         get("[data-push-config]").textContent = schedule.hasWebhook ? "已保存 Webhook，留空保留。" : "请填写企业微信 Webhook。";
@@ -1344,7 +1328,7 @@
       const get = selector => panel.querySelector(selector);
       const result = get("[data-push-result]");
       const classId = state.classId;
-      const query = cq();
+      const query = channel==="qq"?qqQuery():cq();
       const save = action === "save";
       const body = {};
       if (save) {
@@ -1523,8 +1507,7 @@
       "user.create": "创建账号", "user.update": "修改账号资料", "user.upsert": "创建或更新账号", "user.delete": "删除账号", "password.change": "修改本人密码",
       "password.reset": "重置账号密码", "wecom.send": "推送企业微信", "wecom.send_scheduled": "定时推送企业微信",
       "wecom.schedule": "修改企业微信推送计划", "qq.send": "推送 QQ 群", "qq.send_scheduled": "定时推送 QQ 群",
-      "qmsg.apply":"申请绑定公共机器人", "qmsg.cancel":"取消公共机器人申请", "qmsg.verify":"发送公共机器人验证口令",
-      "qmsg.confirm":"验证并绑定公共机器人", "qmsg.rebind":"更换公共机器人群", "qmsg.unlink":"解除公共机器人绑定", "qmsg.settings":"修改公共机器人设置", "qmsg.test":"测试公共机器人",
+      "qq.scan":"扫码接入", "qq.grant":"管理班级推送授权", "qq.authorize":"授权个人机器人", "qq.remove":"移除个人机器人", "qq.renew":"更新机器人授权",
       "qq.schedule": "修改 QQ 推送计划", "qq.bind_start": "发起 QQ 群绑定", "qq.bind": "绑定 QQ 群", "qq.rebind":"换绑 QQ 群", "qq.unlink":"解绑 QQ 群", "qq.help":"申请 QQ 绑定协助",
       "qq.bind_cancel":"取消 QQ 群绑定", "qq.identified":"验证群口令", "qq.test":"测试 QQ 推送", "qq.bind_test":"发送群验证码", "qq.verify_failed":"群验证码核对失败", "qq.state":"QQ 群权限或成员状态变更"
     };
@@ -1537,7 +1520,7 @@
       const query = auditSearch.value.trim().toLowerCase();
       const names = new Map(state.classes.map(c => [c.id, c.name]));
       auditList.innerHTML = auditRows.map(row => {
-        const action = (AUDIT_LABELS[row.action] || row.action)+(row.action.startsWith("qmsg.") && row.details?.ok===false && !row.details?.pending?"（失败）":"");
+        const action = AUDIT_LABELS[row.action] || row.action;
         const time = new Date(row.createdAt).toLocaleString("zh-CN", { hour12:false, timeZone:state.timezone });
         const details = [row.actor || "系统", row.ip, names.get(row.classId) || row.classId, row.target].filter(Boolean).join(" · ");
         if (!(action+" "+details+" "+time).toLowerCase().includes(query)) return "";

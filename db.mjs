@@ -1,5 +1,7 @@
 import Database from 'better-sqlite3';
-import { readFileSync, existsSync, mkdirSync } from 'node:fs';
+import {randomBytes} from 'node:crypto';
+import {createVault} from './lib/qq-vault.mjs';
+import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createStore } from './lib/store.mjs';
 export { DEFAULT_CLASS_ID } from './lib/store.mjs';
 import path from 'node:path';
@@ -56,5 +58,15 @@ export function openStore(dataDir, defaultSubjects) {
   const db = new Database(path.join(dataDir, 'homework.db'));
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
-  return createStore(db, defaultSubjects, { legacy: () => loadLegacyJson(dataDir) });
+  const file=path.join(dataDir,'qq-vault.key');
+  if (!process.env.QQ_VAULT_KEY && !existsSync(file)) {
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='schema_meta'").get() &&
+        (db.prepare("SELECT 1 FROM schema_meta WHERE key LIKE 'push:robot:%'").get() ||
+         db.prepare("SELECT 1 FROM pragma_table_info('classes') WHERE name='qq_app_secret'").get() &&
+         db.prepare("SELECT 1 FROM classes WHERE qq_app_secret LIKE 'vault1:%'").get()))
+      throw Error('请恢复原有数据目录的 qq-vault.key 或配置 QQ_VAULT_KEY');
+    writeFileSync(file,randomBytes(32).toString('base64'),{mode:0o600,flag:'wx'});
+  }
+  const vault=createVault(process.env.QQ_VAULT_KEY || readFileSync(file,'utf8').trim());
+  return createStore(db, defaultSubjects, {vault,legacy: () => loadLegacyJson(dataDir)});
 }
