@@ -20,7 +20,7 @@ cp -n .env.example .env
 chmod 600 .env
 ```
 
-- `HOMEWORKHUB_IMAGE` 选择已发布的完整版本，例如 `frayscc/homeworkhub:1.0.0`。尚未发布时请按[本地构建说明](./README.md#用-docker-在本机试用)使用本地镜像。
+- `HOMEWORKHUB_IMAGE` 选择已发布的完整版本，例如 `frayscc/homeworkhub:1.0.1`。尚未发布时请按[本地构建说明](./README.md#用-docker-在本机试用)使用本地镜像。
 - `TZ` 默认为 `Asia/Shanghai`，影响上交日期和定时任务。
 - `ADMIN_PASSWORD` 只用于首次创建管理员，可留空自动生成。手动设置时使用独立的 8–128 字符密码。含特殊字符时使用 Compose 支持的单引号格式。初始化完成后可清空此项并重建容器，已有账号不受影响。
 - 维护密钥、全局 PIN 和机器人凭据均为可选。不要将密钥写入受版本控制的 YAML，不要公开 `.env`、完整配置输出或容器检查结果。

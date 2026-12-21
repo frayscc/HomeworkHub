@@ -243,11 +243,12 @@
       row.dataset.dueDate = item.dueDate || "";
       row.innerHTML = `<textarea class="homework-item-input" rows="1" maxlength="1000" placeholder="填写一项${esc(subject)}作业"></textarea><button class="due-btn" type="button"></button><button class="item-icon-btn" type="button" title="删除此项" aria-label="删除此项">×</button>`;
       const input = row.querySelector("textarea"); input.value = item.content || "";
-      input.addEventListener("input", () => { autosize(input); queueSave(); });
+      EditorSync.bindInput(input, state, autosize, queueSave, receiveSubjectLocks);
       input.addEventListener("keydown", event => {
-        if (event.key === "Enter" && !event.isComposing) {
+        if (state.composing || event.isComposing || event.keyCode === 229) return;
+        if (event.key === "Enter") {
           event.preventDefault(); const next = createItemRow(subject); row.after(next); next.querySelector("textarea").focus(); queueSave();
-        } else if (event.key === "Backspace" && !input.value && !event.isComposing) {
+        } else if (event.key === "Backspace" && !input.value) {
           const rows = subjectRows(subject);
           if (rows.length <= 1) return;
           event.preventDefault();
@@ -280,6 +281,7 @@
     }
 
     function receiveSubjectLocks(next) {
+      if (state.composing && next) { state.pendingLocks = next; return; }
       if (!next || JSON.stringify(state.subjectLocks) === JSON.stringify(next)) return;
       const draft = state.dirty || state.saveInFlight ? collectItems() : null;
       state.subjectLocks = next;
@@ -287,7 +289,7 @@
         const day = state.days[state.selected] || {};
         const items = HomeworkSubjectLock.replaceItems(draft || itemsForDay(day), next, state.selected);
         state.days[state.selected] = { ...day, entries: entriesFromItems(items), items };
-        render(true);
+        EditorSync.preserveFocus(grid, () => render(true));
       }
     }
     function lockButton(subject) {
@@ -411,6 +413,7 @@
       };
     }
     function persistDraft(snapshot) {
+      if (state.composing) return;
       try {
         localStorage.setItem(draftKey(snapshot.classId, snapshot.date), JSON.stringify(snapshot));
         state.noLocalDraft = false;
@@ -530,7 +533,7 @@
     async function flushPendingSave() {
       clearTimeout(state.saveTimer); state.saveTimer = null;
       while (state.saveInFlight) await state.saveInFlight;
-      if (state.saveBlocked && state.dirty) return false;
+      if (state.composing || (state.saveBlocked && state.dirty)) return false;
       if (!state.dirty) return true;
       if (!isEditable(state.selected)) return false;
       const snapshot = currentSnapshot();
@@ -547,6 +550,7 @@
       if (state.dirty && !state.saveBlocked) flushPendingSave();
     });
     function queueSave() {
+      if (state.composing) return;
       EditorSync.notice();
       state.saveBlocked = false;
       HomeworkDisplay.numberRows(grid);
@@ -805,7 +809,7 @@
           Object.assign(state.days, payload.state.days || {});
           receiveSubjectLocks(payload.state.subjectLocks);
           state.class = payload.state.class || state.class;
-          if (!state.dirty && !state.saveInFlight) { resetEditBase(); render(true); }
+          if (!state.dirty && !state.saveInFlight) { resetEditBase(); EditorSync.preserveFocus(grid, () => render(true)); }
           if (state.dueOpen) loadDueSummary();
         } else {
           observeAppVersion(payload.appVersion);
@@ -814,7 +818,7 @@
             screenFit.schedule();
             const editingSameDay = state.selected === payload.date && (state.dirty || state.saveInFlight);
             if (!editingSameDay) state.days[payload.date] = payload.day;
-            if (state.selected === payload.date && !editingSameDay) { resetEditBase(); render(true); }
+            if (state.selected === payload.date && !editingSameDay) { resetEditBase(); EditorSync.preserveFocus(grid, () => render(true)); }
           } else if (payload.type === "subject-locks") {
             receiveSubjectLocks(payload.subjectLocks);
           } else if (payload.type === "subjects") {

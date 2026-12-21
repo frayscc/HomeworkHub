@@ -68,5 +68,45 @@
     state.retryDelay = ok ? 0 : Math.min((state.retryDelay || 1000) * 2, 30000);
     return state.retryDelay || 200;
   }
-  window.EditorSync = { changed, reconcile, notice, exportDraft, retryDelay };
+  // IME preedit text belongs to the input method, never to a draft or PUT.
+  function bindInput(input, state, autosize, queueSave, receiveLocks) {
+    input.addEventListener("compositionstart", () => {
+      clearTimeout(state.saveTimer);
+      state.saveTimer = null;
+      state.composing = true;
+      state.dirty = true; // Hold SSE renders and in-flight save responses.
+    });
+    input.addEventListener("input", event => {
+      autosize(input);
+      if (!state.composing && !event.isComposing) queueSave();
+    });
+    input.addEventListener("compositionend", () => {
+      state.composing = false;
+      autosize(input);
+      if (state.pendingLocks) {
+        const locks = state.pendingLocks;
+        state.pendingLocks = null;
+        receiveLocks(locks);
+      }
+      // Some browsers send a final input as well. queueSave debounces both.
+      queueSave();
+    });
+  }
+
+  function preserveFocus(root, render) {
+    const active = document.activeElement;
+    if (!root.contains(active) || !active.matches("textarea")) return render();
+    const subject = active.closest(".homework-item-row").dataset.subject;
+    const inputs = () => [...root.querySelectorAll(".homework-item-row")]
+      .filter(row => row.dataset.subject === subject).map(row => row.querySelector("textarea"));
+    const index = inputs().indexOf(active);
+    const { selectionStart, selectionEnd, value } = active;
+    render();
+    const next = inputs()[index];
+    if (next && !next.disabled && next.value === value) {
+      next.focus({ preventScroll: true });
+      next.setSelectionRange(selectionStart, selectionEnd);
+    }
+  }
+  window.EditorSync = { bindInput, preserveFocus, changed, reconcile, notice, exportDraft, retryDelay };
 })();

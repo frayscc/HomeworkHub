@@ -741,9 +741,10 @@
       row.innerHTML = `<textarea class="homework-item-input" rows="1" maxlength="1000" placeholder="填写一项${esc(subject)}作业"></textarea><button class="due-btn" type="button"></button><button class="item-icon-btn" type="button" title="删除此项" aria-label="删除此项">×</button>`;
       const input = row.querySelector("textarea");
       input.value = item.content || "";
-      input.addEventListener("input", () => { autosize(input); queueSave(); });
+      EditorSync.bindInput(input, state, autosize, queueSave, receiveSubjectLocks);
       input.addEventListener("keydown", event => {
-        if (event.key === "Enter" && !event.isComposing) {
+        if (state.composing || event.isComposing || event.keyCode === 229) return;
+        if (event.key === "Enter") {
           event.preventDefault();
           const next = createItemRow(subject);
           row.after(next); next.querySelector("textarea").focus(); queueSave();
@@ -773,6 +774,7 @@
       return row;
     }
     function receiveSubjectLocks(next) {
+      if (state.composing && next) { state.pendingLocks = next; return; }
       if (!next || JSON.stringify(state.subjectLocks) === JSON.stringify(next)) return;
       const draft = state.dirty || state.saveInFlight ? collectItems() : null;
       state.subjectLocks = next;
@@ -780,7 +782,7 @@
         const day = state.days[state.selected] || {};
         const items = HomeworkSubjectLock.replaceItems(draft || itemsForDay(day), next, state.selected);
         state.days[state.selected] = { ...day, entries: entriesFromItems(items), items };
-        renderEntries();
+        EditorSync.preserveFocus(entryList, () => renderEntries());
       }
       updateSubjectStats();
     }
@@ -881,6 +883,7 @@
       };
     }
     function persistDraft(snapshot) {
+      if (state.composing) return;
       try {
         localStorage.setItem(draftKey(snapshot.classId, snapshot.date), JSON.stringify(snapshot));
         state.noLocalDraft = false;
@@ -993,7 +996,7 @@
     async function flushPendingSave() {
       clearTimeout(state.saveTimer); state.saveTimer = null;
       while (state.saveInFlight) await state.saveInFlight;
-      if (state.saveBlocked && state.dirty) return false;
+      if (state.composing || (state.saveBlocked && state.dirty)) return false;
       if (!state.dirty) return true;
       const snapshot = currentSnapshot();
       state.dirty = false;
@@ -1009,6 +1012,7 @@
       if (state.dirty && !state.saveBlocked) flushPendingSave();
     });
     function queueSave() {
+      if (state.composing) return;
       EditorSync.notice();
       state.saveBlocked = false;
       HomeworkDisplay.numberRows(entryList);
@@ -1115,7 +1119,7 @@
         const slot = row.querySelector(".pin-slot");
         const configured = state.subjectLocks?.configured.includes(name);
         slot.textContent = configured ? "已设置" : "未设置";
-        if (isAdmin() && state.subjects.includes(name)) {
+        if ((isAdmin() || state.user?.role === "teacher") && state.subjects.includes(name)) {
           const classId=state.classId;
           slot.replaceChildren(HomeworkSubjectLock.button({
             action:"configure",subject:name,query:"?"+cq(),label: configured?"重设 PIN":"设置 PIN",
@@ -1135,7 +1139,7 @@
           <div class="subj-total"></div><span class="subj-lock tag"></span><div class="pin-slot"></div>
           <label class="switch"><input type="checkbox" aria-label="显示${esc(name)}" data-subj="${esc(name)}" ${active.has(name)?"checked":""}><span class="track"></span></label>
         </div>`).join("");
-      document.getElementById("subj-help").textContent=(isAdmin()?"拖动左侧手柄或使用箭头排序。新增学科保存后可设置 PIN。":"学科顺序和 PIN 由管理员设置。")+"已锁定的学科需先解锁才能隐藏。";
+      document.getElementById("subj-help").textContent=(isAdmin()?"拖动左侧手柄或使用箭头排序。新增学科保存后可设置 PIN。":"可设置或重设本班各科 PIN。学科顺序由管理员设置。")+"已锁定的学科需先解锁才能隐藏。";
       updateSubjectStats();
       updateSubjCount();
     }

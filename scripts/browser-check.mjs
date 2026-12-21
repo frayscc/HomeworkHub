@@ -29,7 +29,7 @@ async function session(username, password, width, height) {
   await page.fill('#username', username);
   await page.fill('#password', password);
   await page.click('#login-btn');
-  await page.waitForURL('**/' + (username === 'admin' ? 'admin' : 'classroom') + '.html');
+  await page.waitForURL('**/' + (username === 'entry' ? 'classroom' : 'admin') + '.html');
   return page;
 }
 async function fits(page) {
@@ -68,12 +68,45 @@ try {
   };
   const yesterday = new Date(Date.parse(today)-86400000).toISOString().slice(0,10);
   await put('day',{ date:yesterday, items:[{subject:'数学',content:'口算练习',dueDate:today}] });
-  await put('subject-locks',{action:'configure',subject:'数学',pin:'638152'});
+  const teacherPass = randomBytes(14).toString('hex');
+  const createTeacher = await admin.request.post('/api/users',{data:{
+    username:'headteacher', role:'teacher', classId:'default', password:teacherPass, mustChangePassword:false
+  }});
+  assert.equal(createTeacher.status(),200);
+  const teacher = await session('headteacher',teacherPass,1366,768);
+  await teacher.click('#nav [data-p=subjects]');
+  await teacher.click('[aria-label="数学：设置 PIN"]');
+  await teacher.fill('#subject-pin-input','638152');
+  await teacher.click('.subject-pin-dialog [type=submit]');
+  await teacher.waitForSelector('[aria-label="数学：重设 PIN"]');
+  await teacher.context().close();
+  console.log('Head teacher PIN settings passed');
   const page = await session('entry',entryPass,1366,768);
   const chinese = page.locator('[data-subject="语文"] textarea').first();
   await chinese.waitFor();
   assert.ok(await page.isHidden('#logout-btn'));
   await page.waitForSelector('button.subject-pin-button');
+  // Keep an actual Chromium IME session open beyond the autosave debounce.
+  const ime = await page.context().newCDPSession(page);
+  await chinese.focus();
+  await ime.send('Input.imeSetComposition',{text:"zuo'ye",selectionStart:6,selectionEnd:6});
+  await put('day',{entries:{数学:'口算练习'}});
+  await wait(3000);
+  assert.ok(!(await state()).days[today]?.entries?.语文);
+  assert.ok(!await page.evaluate(()=>Object.values(localStorage).some(v=>v.includes("zuo'ye"))));
+  await put('subject-locks',{action:'lock',subject:'数学'});
+  await wait(1000);
+  assert.ok(await chinese.evaluate(el=>el===document.activeElement));
+  await ime.send('Input.insertText',{text:'作业'});
+  await page.waitForSelector('#status:text("已同步")');
+  assert.equal((await state()).days[today].entries.语文,'作业');
+  assert.equal(await chinese.inputValue(),'作业');
+  assert.equal((await state()).days[today].entries.数学,'口算练习');
+  await ime.detach();
+  await put('subject-locks',{action:'unlock',subject:'数学',pin:'638152'});
+  await put('day',{items:[]});
+  await page.waitForFunction(()=>document.querySelector('[data-subject="语文"] textarea')?.value==='');
+  console.log('IME composition, remote subject lock and committed Chinese text passed');
   await page.click('#fullscreen-toggle');
   await page.waitForFunction(() => !!document.fullscreenElement);
   await page.click('#fullscreen-toggle');

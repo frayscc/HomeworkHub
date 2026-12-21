@@ -1043,6 +1043,23 @@ test('subject PIN locks protect text, due dates and subject visibility until unl
   assert.equal((await write({ entries: { '数学': '练习二' } })).status, 200);
 });
 
+test('head teachers can set and reset PINs only in their own class', async () => {
+  const { cookie } = await login('teacher4a', 'pass1234');
+  const { user } = await (await api('/api/auth/me', { cookie })).json();
+  const configure = (id, pin) => api('/api/subject-locks?class=' + id, {
+    method: 'PUT', cookie, body: { action: 'configure', subject: '语文', pin }
+  });
+  assert.equal((await configure('default', '823941')).status, 403);
+  assert.equal((await configure(user.classId, '823941')).status, 200);
+  assert.equal((await configure(user.classId, '752401')).status, 200);
+  const change = (action, pin) => api('/api/subject-locks', {
+    method: 'PUT', cookie, body: { action, subject: '语文', date: todayKey(), pin }
+  });
+  assert.equal((await change('lock')).status, 200);
+  assert.equal((await change('unlock', '823941')).status, 403);
+  assert.equal((await change('unlock', '752401')).status, 200);
+});
+
 test('head teachers manage a shared entry account only in their own class', async () => {
   const head = await login('teacher4a', 'pass1234');
   const me = await (await api('/api/auth/me', { cookie: head.cookie })).json();
