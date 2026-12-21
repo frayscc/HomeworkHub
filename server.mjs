@@ -92,7 +92,7 @@ const initialPasswordFile = {
 
 const store = openStore(DATA_DIR, defaultSubjects);
 const backups = backupService(DATA_DIR, process.env.BACKUP_DIR, version);
-const { handle, runScheduledSendTick, runDailyBackup, gcSessions, clients } = createApp({
+const { handle, runScheduledSendTick, runDailyBackup, gcSessions, clients, closeBindings } = createApp({
   store, backups, initialPasswordFile, env: { ...process.env, APP_VERSION: version }, serveAsset, uptime: () => process.uptime()
 });
 const SESSION_GC_INTERVAL_MS = 60 * 60 * 1000;
@@ -118,6 +118,7 @@ function shutdown(signal) {
   clearInterval(scheduleTimer);
   clearInterval(backupTimer);
   clearInterval(gcTimer);
+  closeBindings();
   for (const client of clients) {
     try { client.res.end(); } catch {}
   }

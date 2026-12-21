@@ -80,6 +80,10 @@ try {
   await teacher.click('.subject-pin-dialog [type=submit]');
   await teacher.waitForSelector('[aria-label="数学：重设 PIN"]');
   await teacher.click('#nav [data-p=push]');
+  assert.equal(await teacher.inputValue('#qq-mode'),'websocket');
+  assert.ok(await teacher.isHidden('#qq-callback-help'));
+  await teacher.selectOption('#qq-mode','webhook');
+  await teacher.waitForSelector('#qq-callback');
   await teacher.fill('#qq-app-id','123456');
   const qqSecret = randomBytes(16).toString('hex');
   await teacher.fill('#qq-app-secret',qqSecret);

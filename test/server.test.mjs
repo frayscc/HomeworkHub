@@ -525,7 +525,7 @@ test('push settings persist per class, omit credentials, and enforce the channel
 test('QQ binding requires a teacher, a live code and a signed group mention', async () => {
   const { cookie } = await login('push_head', 'push-head-pass');
   const path = '/api/qq/binding';
-  const start = () => api(path, { method:'POST', cookie, body:{} });
+  const start = () => api(path, { method:'POST', cookie, body:{mode:'webhook'} });
   for (const other of [await login('admin', ADMIN_PASSWORD), await login('classroom1', 'pass1234')]) {
     assert.equal((await api(path, { method:'POST', cookie:other.cookie, body:{} })).status, 403);
   }
