@@ -66,7 +66,7 @@ function createAdminWorkspace({ state, esc, cq, isAdmin, switchClass, selectPane
       if (!await flushPendingSave() || state.subjectDirty) throw new Error("请先保存待处理的作业和学科设置");
       await api("setup","POST",{
         school:form.get("school"), name:form.get("className"), subjects:subjects(),
-        username:form.get("username"), password:form.get("password")
+        password:form.get("password")
       });
       location.reload();
     } catch (error) { $("setup-status").textContent = error.message; button.disabled = false; }
@@ -195,10 +195,10 @@ function createAdminWorkspace({ state, esc, cq, isAdmin, switchClass, selectPane
     const result={pending:"处理中",ok:"成功",fail:"失败",partial:"部分成功",skip:"已跳过"};
     const rows=history.filter(r=>(!filter||filter===status(r))&&(!channel||channel===r.channel));
     $("delivery-list").innerHTML=table(["时间","渠道","类型","发送人","结果","操作"],rows.map(r=>[
-      timestamp(r.createdAt),r.provider==="qmsg"?"Qmsg酱":channels[r.channel],r.kind==="test"?"群测试":r.custom?"临时通知":r.scheduled?"定时作业":"手动作业",
+      timestamp(r.createdAt),r.retired?"已停用渠道":channels[r.channel],r.kind==="test"?"群测试":r.custom?"临时通知":r.scheduled?"定时作业":"手动作业",
       esc(r.scheduled?"系统":r.actor),badge(result[status(r)],status(r))+
         (r.total?" "+r.sent+"/"+r.total:"")+(r.ids?.length?"<small>消息 ID "+esc(r.ids.join(", "))+"</small>":"")+(r.error||r.skipped?"<small>"+esc(r.error||"没有作业")+"</small>":""),
-      !r.pending&&!r.ok&&!r.custom&&r.date===state.today&&r===history.find(item=>item.channel===r.channel&&!item.custom&&item.date===state.today)
+      !r.retired&&!r.pending&&!r.ok&&!r.custom&&r.date===state.today&&r===history.find(item=>!item.retired&&item.channel===r.channel&&!item.custom&&item.date===state.today)
         ?'<button class="link" data-resend="'+r.channel+'">重新发送</button>':"—"
     ]),"没有符合条件的推送记录");
   }
@@ -211,7 +211,7 @@ function createAdminWorkspace({ state, esc, cq, isAdmin, switchClass, selectPane
     if(id!==state.classId) return;
     history=data.history;
     $("delivery-plans").innerHTML=data.schedules.map(s=>{
-      const last=history.find(r=>r.channel===s.channel);
+      const last=history.find(r=>!r.retired&&r.channel===s.channel);
       const next=!s.active?"渠道已关闭":!s.enabled?"未启用定时推送":"每天 "+s.time+" · "+data.timezone+(s.lastSentDate===data.today?" · 今日已执行":"");
       return '<div class="panel plan"><h3>'+channels[s.channel]+'</h3><span>'+esc(next)+'</span><small>最近记录　'+timestamp(last?.createdAt)+'</small></div>';
     }).join("");
@@ -227,6 +227,7 @@ function createAdminWorkspace({ state, esc, cq, isAdmin, switchClass, selectPane
   let previewRequest=0;
   function choose(channel) {
     pending.channel=channel;
+    if (!pending.notice) pending.text=channel==='qq'?pending.qqPreview:pending.preview;
     $("preview-meta").textContent=pending.name+" · "+(channels[channel]||"请选择推送渠道")+
       (pending.retry?" · 将完整重发最新内容，部分成功的消息可能重复。":"");
     $("preview-text").textContent=pending.text||"本班今天尚未登记作业。";
@@ -251,7 +252,7 @@ function createAdminWorkspace({ state, esc, cq, isAdmin, switchClass, selectPane
       const data=await api("deliveries?class="+encodeURIComponent(id));
       if(notice) data.preview=notice;
       if(request!==previewRequest||!dialog.open||id!==state.classId) return;
-      pending={id,name:cls.name,text:data.preview,date:data.today,notice,retry,onSent,revision:data.schedules.find(s=>s.channel==='qq')?.revision};
+      pending={id,name:cls.name,text:data.preview,preview:data.preview,qqPreview:data.qqPreview,date:data.today,notice,retry,onSent,revision:data.schedules.find(s=>s.channel==='qq')?.revision};
       $("preview-text").textContent=data.preview||"本班今天尚未登记作业。";
       choose(channel);
     } catch(error) { if(request===previewRequest) $("preview-text").textContent=error.message; }
@@ -387,5 +388,5 @@ function createAdminWorkspace({ state, esc, cq, isAdmin, switchClass, selectPane
   }
   for(const key of ["home","deliveries","backups"]) $("refresh-"+key).onclick=()=>load(key);
   setInterval(()=>{if(!document.hidden && state.panel==="home" && isAdmin()) home().catch(()=>notify("工作台刷新失败，当前显示上次结果。"));},60000);
-  return {load,preview,notify};
+  return {load,preview,notify,table,badge,timestamp};
 }

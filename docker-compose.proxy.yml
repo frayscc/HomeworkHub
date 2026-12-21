@@ -1,6 +1,6 @@
 services:
   homework:
-    image: ${HOMEWORKHUB_IMAGE:-frayscc/homeworkhub:2.0.0}
+    image: ${HOMEWORKHUB_IMAGE:-frayscc/homeworkhub:2.1.0}
     restart: unless-stopped
     environment:
       PORT: "4174"

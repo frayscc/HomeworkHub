@@ -1,4 +1,4 @@
-/* global document, innerWidth, innerHeight */
+/* global window, document, innerWidth, innerHeight */
 // Exercise the real UI against a disposable loopback server and fake accounts.
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
@@ -30,7 +30,7 @@ async function session(username, password, width, height) {
   await page.fill('#username', username);
   await page.fill('#password', password);
   await page.click('#login-btn');
-  await page.waitForURL('**/' + (username === 'entry' ? 'classroom' : 'admin') + '.html');
+  await page.waitForURL('**/' + (username === '202415' ? 'classroom' : 'admin') + '.html');
   return page;
 }
 async function fits(page) {
@@ -43,12 +43,12 @@ try {
     if (await fetch(baseURL+'/healthz').then(r => r.ok).catch(() => false)) break;
     await wait(50);
   }
-  browser = await chromium.launch();
+  browser = await chromium.launch({executablePath:process.env.HH_BROWSER_PATH});
   const admin = await session('admin',pass,390,844);
   const entryPass = randomBytes(14).toString('hex');
   await admin.waitForSelector('#setup-card');
   await fits(admin);
-  for (const [key,value] of Object.entries({ school:'测试学校', className:'七年级三班', username:'entry', password:entryPass })) {
+  for (const [key,value] of Object.entries({ school:'测试学校', className:'202415班' })) {
     await admin.fill('#setup-form [name='+key+']',value);
   }
   await admin.click('#setup-form button');
@@ -75,15 +75,35 @@ try {
   }});
   assert.equal(createTeacher.status(),200);
   const teacher = await session('headteacher',teacherPass,1366,768);
+  await teacher.click('#nav [data-p=classes]');
+  await teacher.click('[data-reset="202415"]:has-text("设置密码")');
+  await teacher.fill('#reset-pwd',entryPass);
+  await teacher.fill('#reset-confirm',entryPass);
+  await teacher.click('#confirm-reset');
+  await teacher.waitForSelector('[data-reset="202415"]:has-text("重置密码")');
   await teacher.click('#nav [data-p=subjects]');
   await teacher.click('[aria-label="数学：设置 PIN"]');
   await teacher.fill('#subject-pin-input','638152');
   await teacher.click('.subject-pin-dialog [type=submit]');
   await teacher.waitForSelector('[aria-label="数学：重设 PIN"]');
+  await teacher.click('#class-pin button');
+  await teacher.fill('#subject-pin-input','638153');
+  await teacher.click('.subject-pin-dialog [type=submit]');
+  await teacher.waitForSelector('#class-pin button:has-text("重设")');
   await teacher.click('#nav [data-p=push]');
+  await teacher.waitForSelector('#robot-info:has-text("扫码创建")');
+  assert.equal(await teacher.locator('#robot-picker option').count(),0);
+  await teacher.click('#robot-add');
+  await teacher.waitForSelector('#robot-qr');
+  await teacher.click('#robot-cancel');
+  await teacher.click('#robot-add');
+  await teacher.waitForSelector('#robot-qr');
+  await teacher.waitForSelector('#robot-info:has-text("已授权")');
   await teacher.waitForSelector('#qq-invite');
+  assert.doesNotMatch(await (await teacher.request.get('/api/qq/robots')).text(),/mock-scan-secret|890001/);
+  const personalBot=await teacher.inputValue('#robot-picker');
+  assert.ok(personalBot && personalBot!=='system');
   assert.equal(await teacher.inputValue('#qq-mode'),'websocket');
-  assert.equal(await teacher.locator('#qq-bot').innerText(),'模拟机器人');
   await teacher.setViewportSize({width:390,height:844});
   await fits(teacher);
   await teacher.click('#qq-mode-label summary');
@@ -95,10 +115,10 @@ try {
   const raw = JSON.stringify({ op:0,t:'GROUP_AT_MESSAGE_CREATE',d:{ content,group_openid:'QQ_TEST_GROUP' } });
   const ts = String(Math.floor(Date.now()/1000));
   const signingKey = createPrivateKey({format:'der',type:'pkcs8',key:Buffer.concat([
-    Buffer.from('302e020100300506032b657004220420','hex'),Buffer.from(qqSecret)
+    Buffer.from('302e020100300506032b657004220420','hex'),Buffer.from('mock-scan-secret'.repeat(2))
   ])});
   const hook = await fetch(url,{method:'POST',body:raw,headers:{'content-type':'application/json',
-    'x-bot-appid':'123456','x-signature-timestamp':ts,
+    'x-bot-appid':'890001','x-signature-timestamp':ts,
     'x-signature-ed25519':sign(null,Buffer.from(ts+raw),signingKey).toString('hex')}});
   assert.equal(hook.status,200);
   await teacher.waitForSelector('#qq-bind:text("发送测试消息")');
@@ -115,17 +135,6 @@ try {
   await teacher.click('#qq-unlink');
   await teacher.waitForSelector('#qq-bound:text("等待入群")');
   console.log('Head teacher QQ binding, test and unlink passed with simulated QQ');
-  await teacher.click('#robot-add');
-  await teacher.waitForSelector('#robot-qr');
-  await teacher.click('#robot-cancel');
-  await teacher.click('#robot-add');
-  await teacher.waitForSelector('#robot-qr');
-  await teacher.waitForSelector('#robot-info:has-text("已授权")');
-  await teacher.waitForSelector('#qq-invite');
-  await fits(teacher);
-  assert.doesNotMatch(await (await teacher.request.get('/api/qq/robots')).text(),/mock-scan-secret|890001/);
-  const personalBot=await teacher.inputValue('#robot-picker');
-  assert.notEqual(personalBot,'system');
   await teacher.click('#qq-bind');
   await teacher.waitForSelector('#qq-command');
   await writeFile(path.join(dir,'mock-mention'),await teacher.inputValue('#qq-command'));
@@ -136,16 +145,74 @@ try {
   await teacher.click('#qq-bind');
   await teacher.waitForSelector('#qq-bound:text("已绑定")');
   assert.equal((await (await teacher.request.get('/api/qq/schedule')).json()).schedule.botId,personalBot);
+  const other=await admin.request.post('/api/classes',{data:{name:'202416班'}});
+  assert.equal(other.status(),200);
   await admin.click('#nav [data-p=classes]');
   await admin.click('#robot-admin summary');
   await admin.waitForSelector('#robot-feedback:has-text("个人机器人 1")');
-  await fits(admin);
+  const otherRow=admin.locator('#robot-list tr').filter({hasText:'202416班'});
+  assert.match(await otherRow.innerText(),/未绑定/);
+  assert.doesNotMatch(await otherRow.innerText(),/系统机器人/);
+  for (const width of [1440,1024,768,390,320]) {
+    await admin.setViewportSize({width,height:900});
+    await fits(admin);
+    if (process.env.HH_CAPTURE) await admin.locator('#robot-admin').screenshot({path:path.join(process.env.HH_CAPTURE,'robot-'+width+'.png')});
+  }
+  await otherRow.locator('[data-grant]').click();
+  await admin.selectOption('#robot-manager','headteacher');
+  await admin.click('#robot-save');
+  await otherRow.getByText('headteacher').waitFor();
+  await otherRow.locator('[data-grant]').click();
+  await admin.click('#robot-revoke');
+  await otherRow.getByText('设置代管').waitFor();
+  await admin.setViewportSize({width:1440,height:900});
   console.log('Mock connector QR, cancellation, personal bot and school inventory passed');
   await teacher.context().close();
   console.log('Head teacher PIN settings passed');
-  const page = await session('entry',entryPass,1366,768);
+  const page = await session('202415',entryPass,1366,768);
   const chinese = page.locator('[data-subject="语文"] textarea').first();
   await chinese.waitFor();
+  await page.waitForSelector('.workspace-clock[datetime]');
+  // Drive the actual sync path with a simulated server minute boundary.
+  let minute=34;
+  await page.route('**/api/meta',async route=>{
+    const response=await route.fetch();
+    await route.fulfill({response,json:{...await response.json(),timezone:'UTC',serverTime:Date.UTC(2026,11,21,7,minute,10)}});
+  });
+  const syncClock=async label=>{
+    await page.evaluate(()=>window.dispatchEvent(new window.Event('online')));
+    await page.waitForFunction(expected=>document.querySelector('.workspace-clock').dateTime===expected,label);
+  };
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await syncClock('07:34');
+  await page.waitForSelector('.clock-flap',{state:'detached'});
+  const before=await page.locator('.workspace-clock').boundingBox();
+  minute++;
+  await syncClock('07:35');
+  assert.equal(await page.locator('.clock-flap').count(),1);
+  assert.deepEqual(await page.locator('.workspace-clock').boundingBox(),before);
+  await page.waitForSelector('.clock-flap',{state:'detached'});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  minute++;
+  await syncClock('07:36');
+  assert.equal(await page.locator('.clock-flap').count(),0);
+  await page.unroute('**/api/meta');
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  for (const width of [1920,1366,1280,1024,768,390,320]) {
+    await page.setViewportSize({width,height:768});
+    await fits(page);
+    const heading=await page.evaluate(()=>{
+      const title=document.querySelector('.classroom-heading h1');
+      const clock=document.querySelector('.workspace-clock');
+      return {same:window.getComputedStyle(clock).fontSize===window.getComputedStyle(title).fontSize,
+        text:clock.textContent,clipped:title.scrollWidth>title.clientWidth+1};
+    });
+    assert.match(heading.text,/^\d{2}:\d{2}$/);
+    assert.ok(heading.same);
+    if (process.env.HH_CAPTURE) await page.locator('.classroom-header').screenshot({path:path.join(process.env.HH_CAPTURE,'clock-'+width+'.png')});
+    assert.ok(!heading.clipped,'heading clipped at '+width);
+  }
+  await page.setViewportSize({width:1366,height:768});
   assert.ok(await page.isHidden('#logout-btn'));
   await page.waitForSelector('button.subject-pin-button');
   // Keep an actual Chromium IME session open beyond the autosave debounce.
@@ -199,7 +266,7 @@ try {
     cookies:await page.context().cookies(),
     origins:[{origin:baseURL,localStorage:await page.evaluate(()=>Object.entries(localStorage).map(([name,value])=>({name,value})))}]
   };
-  assert.ok(storageState.origins[0].localStorage.some(i=>i.name.startsWith('homework-draft:v3:entry:')));
+  assert.ok(storageState.origins[0].localStorage.some(i=>i.name.startsWith('homework-draft:v3:202415:')));
   await page.context().close();
   assert.equal((await state()).days[today].entries.语文,'本机作业');
   // Restore one browser profile under another login before reopening as the original user.

@@ -8,12 +8,44 @@
   let minuteTimer;
   let syncing = false;
 
+  const digits = [...'--:--'].map(value => {
+    const slot = document.createElement('span');
+    slot.className = value === ':' ? 'clock-colon' : 'clock-digit';
+    slot.textContent = value;
+    slot.setAttribute('aria-hidden','true');
+    return slot;
+  });
+  clock.replaceChildren(...digits);
+
+  function display(label) {
+    if (clock.dateTime === label) return;
+    const animate = clock.dateTime && !document.hidden && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    clock.dateTime = label;
+    clock.setAttribute('aria-label','当前时间 ' + label);
+    digits.forEach((slot,index) => {
+      const previous = slot.textContent;
+      if (previous === label[index]) return;
+      slot.textContent = label[index];
+      if (!animate) return;
+      const flap = document.createElement('span');
+      flap.className = 'clock-flap';
+      flap.dataset.old = previous;
+      flap.dataset.next = label[index];
+      const lower = document.createElement('span');
+      lower.dataset.old = previous;
+      flap.append(lower);
+      slot.append(flap);
+      // The moving faces are decorative. The time element always holds one readable value.
+      setTimeout(() => flap.remove(), 500);
+    });
+  }
+
   function update() {
     clearTimeout(minuteTimer);
     if (!formatter) return;
     const estimate = serverStart + performance.now() - browserStart;
     const label = formatter.format(estimate);
-    if (clock.textContent !== label) clock.textContent = label;
+    display(label);
     minuteTimer = setTimeout(update, 60_000 - (estimate % 60_000) + 20);
   }
 

@@ -1,4 +1,4 @@
-function createRobotUI({cq,groupBinding,apply,home}) {
+function createRobotUI({workspace,esc,cq,groupBinding,apply,home}) {
   const el=id=>document.getElementById('robot-'+id);
   const classes=el('class'), picker=el('picker'), info=el('info');
   let inventory, schedule, scan, timer, starting=false;
@@ -17,20 +17,22 @@ function createRobotUI({cq,groupBinding,apply,home}) {
     if (b?.avatar) el('avatar').src=b.avatar;
     el('renew').hidden=!inventory?.supported;
     el('add').textContent=b?'扫码添加另一台':'扫码绑定机器人';
-    if (id!==schedule.botId) info.textContent='请完成下方群验证。成功前仍保留原推送目标。';
+    document.getElementById('qq-binding').hidden=!b;
+    if (!b) info.textContent=inventory?.supported?'请用手机 QQ 扫码创建或授权自己的机器人。':'此部署暂不支持扫码，请联系管理员。';
+    else if (id!==schedule.botId) info.textContent='请完成下方群验证。成功前仍保留原推送目标。';
     else info.textContent=!inventory?.supported?'此部署使用系统接入，如需扫码请联系管理员启用 Node 服务。':
       schedule.bound?'当前班级 · '+classes.selectedOptions[0]?.textContent:
-        b?'机器人已授权，请继续绑定班级群。':'可扫码授权自己的机器人，或使用学校提供的系统机器人。';
+        '机器人已授权，请继续绑定班级群。';
   }
   function render(data) {
     schedule=data;
     if (!inventory) return groupBinding.render(data);
-    picker.dataset.selected=data.botId;
-    picker.replaceChildren(new Option('系统机器人','system'),...inventory.bots.map((b,i)=>new Option(b.name+' · '+(i+1),b.id)));
-    if (![...picker.options].some(o=>o.value===data.botId)) picker.add(new Option('本班已关联机器人',data.botId));
-    picker.value=data.botId;
-    showBot(data.botId);
-    groupBinding.select(data);
+    picker.replaceChildren(...inventory.bots.map((b,i)=>new Option(b.name+' · '+(i+1),b.id)));
+    picker.hidden=!inventory.bots.length;
+    if (inventory.bots.some(b=>b.id===data.botId)) picker.value=data.botId;
+    picker.dataset.selected=picker.value;
+    showBot(picker.value);
+    groupBinding.select(data,picker.value || undefined);
     const extra=classes.value!==home();
     const panel=picker.closest('[data-channel]');
     for(const node of panel.querySelectorAll('[data-push-action="notice"],[data-push-action="homework"],[data-push-content]'))
@@ -126,33 +128,70 @@ function createRobotUI({cq,groupBinding,apply,home}) {
     try {await api('/remove','POST',{id:picker.value,confirm:true});await load();}
     catch(e) {info.textContent=e.message;}
   };
+  const dialog=el('dialog'), manager=el('manager'), save=el('save'), revoke=el('revoke');
+  const {badge,table,timestamp}=workspace;
+  let request=0, editing, saving=false;
+  const detail=(main,sub)=>'<div>'+main+(sub?'<small>'+esc(sub)+'</small>':'')+'</div>';
+  function editDelegate(c,data) {
+    editing=c;
+    el('title').textContent=c.name+' · 推送代管';
+    el('error').textContent='';
+    const eligible=data.teachers.filter(t=>t.classId!==c.id);
+    manager.replaceChildren(new Option(eligible.length?'请选择其他班级的班主任':'暂无其他在用班级的班主任',''));
+    for (const t of eligible) {
+      const homeClass=data.classes.find(cls=>cls.id===t.classId);
+      manager.add(new Option(t.username+' · '+homeClass.name,t.username));
+    }
+    if (c.managerActive) manager.value=c.manager;
+    revoke.hidden=!c.manager;
+    el('warning').textContent=c.manager?'当前代管人为 '+c.manager+'。更换或取消代管后，原代管人的机器人可能无法继续推送。':'';
+    manager.onchange();
+    dialog.showModal();
+  }
+  manager.onchange=()=>{save.disabled=saving || !manager.value || (editing.managerActive && manager.value===editing.manager);};
+  el('close').onclick=()=>dialog.close();
+  dialog.oncancel=e=>{if(saving) e.preventDefault();};
+  async function grant(name) {
+    const c=editing;
+    if (saving || !confirm(name?'确认让 '+name+' 代管 '+c.name+' 的 QQ 推送？':'确认取消 '+c.manager+' 对 '+c.name+' 的代管？')) return;
+    saving=manager.disabled=save.disabled=revoke.disabled=el('close').disabled=true;
+    try {
+      await api('/grant?class='+encodeURIComponent(c.id),'POST',{username:name,previous:c.manager,confirm:true});
+      dialog.close();
+      await admin();
+    } catch(e) {el('error').textContent=e.message;}
+    finally {
+      saving=manager.disabled=revoke.disabled=el('close').disabled=false;
+      manager.onchange();
+    }
+  }
+  el('form').onsubmit=e=>{e.preventDefault();if (!save.disabled) grant(manager.value);};
+  revoke.onclick=()=>grant('');
   async function admin() {
-    const feedback=el('feedback');
+    const seq=++request, feedback=el('feedback'), list=el('list');
+    el('reload').disabled=true;
+    feedback.textContent='正在读取推送状态…';
     try {
       const data=await api();
-      feedback.textContent='个人机器人 '+data.bots.length+' 台 · 班级 '+data.classes.length+' 个';
-      el('list').replaceChildren(...data.classes.map(c=>{
-        const row=document.createElement('div'), name=document.createElement('span');
-        row.className='field-row';
-        name.textContent=[c.name,c.bot,c.owner,c.status,c.last && new Date(c.last).toLocaleString()].filter(Boolean).join(' · ');
-        const input=document.createElement('input'), button=document.createElement('button');
-        input.className='text-input';
-        input.placeholder='额外授权账号';
-        input.setAttribute('aria-label',c.name+' 的推送管理账号');
-        input.value=c.manager;
-        button.className='btn';
-        button.textContent='保存授权';
-        button.onclick=async()=>{
-          if (!confirm(c.name+' · '+(input.value.trim()?'授权 '+input.value.trim()+' 管理 QQ 推送？':'撤销额外授权？')+' 更换授权可能暂停原管理人的个人机器人。')) return;
-          try {
-            await api('/grant?class='+encodeURIComponent(c.id),'POST',{username:input.value.trim(),confirm:true});
-            await admin();
-          } catch(e) {feedback.textContent=e.message;}
-        };
-        row.append(name,input,button);
-        return row;
-      }));
-    } catch { feedback.textContent='无法读取机器人状态。'; }
+      if (seq!==request) return;
+      const rows=data.classes;
+      el('summary').textContent='已绑定 '+rows.filter(c=>c.status!=='未绑定').length+' / '+rows.length+' 班';
+      feedback.textContent='个人机器人 '+data.bots.length+' 台 · 仅显示在用班级';
+      list.innerHTML=table(['班级 / 班主任','机器人 / 所属账号','群状态','定时推送','最近发送','推送代管'],rows.map((c,i)=>[
+        detail('<strong>'+esc(c.name)+'</strong>',c.teacher || '未设班主任'),
+        detail(esc(c.bot || '—'),c.owner),
+        detail(badge(c.status,c.status==='已绑定'?'ok':['已暂停','未绑定','待验证'].includes(c.status)?'':'fail'),c.reason),
+        c.schedule?'每天 '+esc(c.schedule):c.status==='未绑定'?'—':'未开启',
+        c.last?detail(badge((c.lastKind==='test'?'测试':'')+(c.lastOk?'成功':'失败'),c.lastOk?'ok':'fail'),timestamp(c.last,{year:'numeric'})):'暂无记录',
+        detail('<button class="link" data-grant="'+i+'" aria-label="'+esc(c.name)+' 推送代管">'+(c.manager?'更改代管':'设置代管')+'</button>',c.manager+(c.manager && !c.managerActive?'（失效）':''))
+      ]),'暂无在用班级');
+      list.onclick=e=>{
+        const button=e.target.closest('[data-grant]');
+        if (button) editDelegate(rows[button.dataset.grant],data);
+      };
+    } catch {
+      if (seq===request) feedback.textContent='读取失败，请刷新后再操作。';
+    } finally { if (seq===request) el('reload').disabled=false; }
   }
   el('reload').onclick=admin;
   return {render,load,admin};

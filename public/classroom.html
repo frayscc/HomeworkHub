@@ -296,7 +296,7 @@
       const locks = state.subjectLocks;
       if (locks?.date !== state.selected) return null;
       const locked = locks.locked.includes(subject);
-      if (!locked && !locks.configured.includes(subject)) return subjectLockIndicator(subject, "unset");
+      if (!locked && !locks.classPinConfigured && !locks.configured.includes(subject)) return subjectLockIndicator(subject, "unset");
       const classId = currentClassId();
       const date = state.selected;
       return HomeworkSubjectLock.button({

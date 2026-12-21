@@ -2,14 +2,39 @@
 .console [data-channel="qq"] .topline { margin-bottom:0; }
 #robot-panel [hidden], #robot-panel[hidden] {display:none!important}
 #robot-picker {flex:1 1 140px;min-width:0}
-#robot-panel .field-row,#robot-admin .field-row {flex-wrap:wrap}
+#robot-panel .field-row {flex-wrap:wrap}
 #robot-avatar {border-radius:50%;object-fit:cover}
 #robot-qr {width:min(100%,240px);height:auto;justify-self:center;image-rendering:pixelated}
-#robot-admin {margin-bottom:18px}
-#robot-admin summary {cursor:pointer;font-weight:600;padding:10px 0}
-#robot-admin .field-row {padding:14px 0;border-top:1px solid var(--line)}
-#robot-admin .field-row span {flex:1 1 210px;overflow-wrap:anywhere}
-#robot-admin input {flex:0 1 180px}
+#robot-admin {margin-bottom:18px;overflow:hidden}
+#robot-admin summary {display:flex;align-items:center;gap:12px;cursor:pointer;font-weight:650;padding:18px 22px}
+#robot-admin summary::-webkit-details-marker {display:none}
+#robot-admin summary:focus-visible {outline-offset:-4px}
+#robot-admin summary::after {content:"";width:8px;height:8px;border:solid var(--ink-soft);border-width:0 2px 2px 0;transform:rotate(45deg);margin:-4px 3px 0 auto}
+#robot-admin[open] summary::after {transform:rotate(225deg);margin-top:4px}
+#robot-admin .hint {margin:0;color:var(--ink-soft);font-weight:400;line-height:1.6}
+#robot-admin .table-tools {padding-top:0}
+#robot-admin .table-foot {line-height:1.65}
+#robot-admin td {vertical-align:middle}
+#robot-admin :is(th,td):last-child {text-align:right;padding-right:22px}
+#robot-admin .btn {white-space:nowrap}
+#robot-admin .link {min-height:44px}
+#robot-admin small {overflow-wrap:anywhere}
+#robot-dialog .field-row {justify-content:flex-end;flex-wrap:wrap}
+#robot-dialog p {margin:0;line-height:1.65}
+#robot-dialog p:empty {display:none}
+#robot-dialog select {width:100%;min-width:0}
+#robot-revoke {margin-right:auto}
+#robot-revoke[hidden] {display:none}
+#robot-revoke,#robot-error,#robot-warning {color:var(--danger)}
+@media(max-width:760px) {
+  #robot-admin summary {padding:16px 14px;gap:8px}
+  #robot-admin .table-tools {gap:8px}
+  #robot-feedback {flex:1;min-width:110px}
+  #robot-admin td:last-child {padding-right:0}
+  #robot-admin td>div {max-width:70%}
+  #robot-admin .table-foot {padding:14px}
+  #robot-admin .btn,#robot-dialog button {min-height:44px}
+}
 #robot-info:empty {display:none}
 #qq-binding [hidden] { display:none !important; }
 #qq-binding { display:grid; gap:10px; min-width:0; overflow-wrap:anywhere; }

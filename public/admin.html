@@ -67,13 +67,13 @@
           <form id="setup-form" class="stack">
             <div class="setup-fields">
               <label>学校名称<input name="school" required maxlength="40" class="text-input" placeholder="输入学校名称"></label>
-              <label>班级名称<input name="className" required maxlength="40" class="text-input" placeholder="例如 七年级（3）班"></label>
+              <label>班级名称<input name="className" required maxlength="40" class="text-input" pattern="20[0-9]{4}班" placeholder="例如 202415班" title="请输入六位班级号并加上班，例如 202415班"></label>
               <label>学科模板<select class="text-input" id="setup-template"><option>小学</option><option selected>初中</option><option>高中</option></select></label>
             </div>
             <p class="hint" id="setup-subjects"></p>
             <div class="setup-fields">
-              <label>教室录入账号<input name="username" required pattern="[a-zA-Z0-9_\-]{3,32}" class="text-input" autocomplete="off" placeholder="3–32 位字母、数字、下划线或短横线"></label>
-              <label>录入密码<input name="password" type="password" minlength="8" maxlength="128" required class="text-input" autocomplete="new-password" placeholder="至少 8 位，与管理员密码分开"></label>
+              <p class="hint">自动使用六位班级号作为录入账号。密码留空时无法登录，班主任可稍后设置。</p>
+              <label>录入密码（选填）<input name="password" type="password" minlength="8" maxlength="128" class="text-input" autocomplete="new-password" placeholder="留空待设置，或填写至少 8 位密码"></label>
             </div>
             <div class="field-row"><button class="btn primary">完成设置</button><span class="hint" role="status" id="setup-status"></span></div>
           </form>
@@ -166,6 +166,10 @@
           <div class="grp"><span id="subj-count" class="pill"></span><button class="btn primary" id="save-subjects" type="button">保存设置</button></div>
         </div>
         <div class="panel table-panel">
+          <div class="acct-row">
+            <div class="who"><strong>本班通用 PIN</strong><span>可解锁本班任一学科的当日作业，请仅由班主任保管。</span></div>
+            <div id="class-pin"></div>
+          </div>
           <div class="subj-head"><span>顺序</span><span>学科</span><span>今日登记</span><span>锁定状态</span><span>学科 PIN</span><span>显示</span></div>
           <div class="subj-list" id="subj-list"></div>
           <div class="table-foot" id="subj-help"></div>
@@ -271,22 +275,25 @@
           <div class="grp"><span class="pill" id="class-count">共 0 个班级</span></div>
         </div>
         <details id="robot-admin" class="panel" data-admin="1">
-          <summary>QQ 机器人与班级授权</summary>
-          <p class="hint">每班的班主任默认可管理本班推送。可额外授权一名班主任管理此班的 QQ 群绑定和定时计划，不开放作业或账号权限。</p>
-          <button class="btn" id="robot-reload">刷新状态</button>
-          <p class="hint" id="robot-feedback" role="status"></p>
+          <summary><span>QQ 群推送</span><span id="robot-summary" class="hint"></span></summary>
+          <div class="table-tools">
+            <p id="robot-feedback" role="status" class="hint"></p>
+            <button class="btn sm" type="button" id="robot-reload">刷新状态</button>
+          </div>
           <div id="robot-list"></div>
+          <div class="table-foot">班主任默认管理本班推送。需要其他老师协助时，可指定一位班主任代管 QQ 群绑定和定时计划。</div>
         </details>
         <div class="col-2">
           <form class="panel stack" id="class-form" data-admin="1">
             <h3 id="class-form-title">新建班级</h3>
             <label for="new-class-name">班级名称</label>
-            <input id="new-class-name" class="text-input" placeholder="如 三年级一班" required>
+            <input id="new-class-name" class="text-input" placeholder="如 202415班" required>
+            <p class="hint">格式为 20XXYY班。新建后以六位班级号创建录入账号，班主任设置密码后方可登录。</p>
             <label for="new-class-slug">班级链接代码</label>
             <input id="new-class-slug" class="text-input" placeholder="如 3a，留空自动生成">
             <label for="class-teacher-name">班主任用户名</label>
             <input id="class-teacher-name" class="text-input" minlength="3" maxlength="32" pattern="[a-zA-Z0-9_\-]{3,32}" autocomplete="off" aria-describedby="class-teacher-help">
-            <p class="hint" id="class-teacher-help">可填写现有未绑定的班主任账号，或输入新用户名创建账号。</p>
+            <p class="hint" id="class-teacher-help">推荐使用姓名小写全拼，如张三填写 zhangsan。也可绑定已有的空闲班主任账号。</p>
             <label for="class-teacher-password">班主任初始密码</label>
             <input id="class-teacher-password" class="text-input" type="password" minlength="8" maxlength="128" autocomplete="new-password" aria-describedby="class-password-help">
             <p class="hint" id="class-password-help">新账号需要初始密码，首次登录时须修改。已有账号留空保留原密码。</p>
@@ -401,6 +408,21 @@
     </div>
   </div>
 
+  <dialog id="robot-dialog" class="panel console-dialog" aria-labelledby="robot-title">
+    <form id="robot-form" class="stack">
+      <h3 id="robot-title"></h3>
+      <p class="hint">代管人可以绑定自己的 QQ 机器人、管理群绑定和定时推送，不能查看本班作业或管理账号。</p>
+      <label for="robot-manager">代管班主任</label>
+      <select class="text-input" id="robot-manager" required></select>
+      <p class="hint" id="robot-warning"></p>
+      <p role="alert" id="robot-error"></p>
+      <div class="field-row">
+        <button class="btn ghost" type="button" id="robot-revoke">取消代管</button>
+        <button class="btn" type="button" id="robot-close">关闭</button>
+        <button class="btn primary" id="robot-save">保存</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="preview-dialog" class="panel console-dialog">
     <div class="stack"><h3 id="preview-title">发送预览</h3><p id="preview-meta" class="hint"></p><pre id="preview-text"></pre>
     <div class="field-row" id="preview-choices"><button class="btn" data-preview="wecom">发送到企业微信</button><button class="btn" data-preview="qq">发送到 QQ 群</button></div>
@@ -576,6 +598,7 @@
       picker.innerHTML = available.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
       updatePicker();
       renderClassList();
+      if (isAdmin() && state.panel==="classes") robotUI.admin();
       populateAcctClass();
     }
 
@@ -590,7 +613,7 @@
     function renderClassList() {
       const list = document.getElementById("class-list");
       const archivedCount = state.classes.filter(c => c.archived).length;
-      document.getElementById("class-count").textContent = `共 ${state.classes.length} 个班级${archivedCount ? ` · 已归档 ${archivedCount}` : ""}`;
+      document.getElementById("class-count").textContent = `在用 ${state.classes.length - archivedCount} · 已归档 ${archivedCount}`;
       const query = document.getElementById("find-class").value.trim().toLowerCase();
       list.innerHTML = state.classes.filter(c=>[c.name,c.slug,c.teacher].join(" ").toLowerCase().includes(query)).map(c => `
           <div class="acct-row" style="${c.archived ? "opacity:.72" : ""}">
@@ -635,7 +658,7 @@
       const slug = classSlugInput.value.trim();
       const username = classTeacherInput.value.trim();
       const password = classPasswordInput.value;
-      if (!name) { flash("class-hint", "请填写班级名称"); return; }
+      if (name !== editingClass?.name && !/^20\d{4}班$/.test(name)) { flash("class-hint", "班级名称应为 20XXYY班，例如 202415班"); return; }
       if (!username && password) { flash("class-hint", "请填写班主任用户名"); return; }
       if (editingClass?.teacher && username !== editingClass.teacher &&
           !confirm("保存后会解除原班主任账号与本班的绑定。继续保存？")) return;
@@ -855,7 +878,7 @@
     }
     function lockButton(subject) {
       const locks = state.subjectLocks;
-      if (locks?.date !== state.selected || !locks.configured.includes(subject)) return null;
+      if (locks?.date !== state.selected || (!locks.classPinConfigured && !locks.configured.includes(subject))) return null;
       const locked = locks.locked.includes(subject);
       const classId = state.classId;
       const date = state.selected;
@@ -1173,6 +1196,12 @@
     // ---- subjects ----
     const subjList = document.getElementById("subj-list");
     function updateSubjectStats() {
+      const scope = state.classId;
+      document.getElementById("class-pin").replaceChildren(HomeworkSubjectLock.button({
+        action:"configureClass", subject:"本班通用", query:"?"+cq(),
+        label:state.subjectLocks?.classPinConfigured?"重设 PIN":"设置 PIN",
+        done:next=>{ if (state.classId===scope) receiveSubjectLocks(next); }
+      }));
       for (const row of subjList.children) {
         const input = row.querySelector("[data-subj]");
         const name = input.dataset.subj;
@@ -1275,7 +1304,7 @@
     const applyQq=s=>setPushPanel(qqPanel,s);
     const qqQuery=()=>"class="+encodeURIComponent(document.getElementById("robot-class").value || state.classId);
     const groupBinding=createGroupBinding({cq:qqQuery,apply:applyQq});
-    const robotUI=createRobotUI({cq:qqQuery,groupBinding,apply:applyQq,home:()=>state.classId});
+    const robotUI=createRobotUI({workspace,esc,cq:qqQuery,groupBinding,apply:applyQq,home:()=>state.classId});
     const pushPanels = [...document.querySelectorAll("[data-channel]")];
     for (const panel of pushPanels) {
       panel.append(document.getElementById("push-actions").content.cloneNode(true));
@@ -1398,10 +1427,10 @@
           const roleLabel = ({ admin: "管理员", teacher: "班主任", classroom: "录入账号" })[u.role];
           const manage = isAdmin() || (u.role === "classroom" && !cls?.archived);
           return `<div class="acct-row">
-            <div class="who"><strong>${esc(u.username)}</strong><span>${roleLabel}${u.mustChangePassword ? " · 待首次改密" : ""}</span></div>
+            <div class="who"><strong>${esc(u.username)}</strong><span>${roleLabel}${u.needsPassword ? " · 待设置密码，暂不可登录" : ""}${u.mustChangePassword ? " · 待首次改密" : ""}</span></div>
             <div class="field-row">
               ${isAdmin() && u.username !== state.user.username && u.username !== "admin" ? `<button class="btn ghost sm" type="button" data-edit="${esc(u.username)}" data-role="${esc(u.role)}" data-class="${esc(u.classId || "")}">编辑权限</button>` : ""}
-              ${manage && u.username !== state.user.username ? `<button class="btn ghost sm" type="button" data-reset="${esc(u.username)}" data-role="${esc(u.role)}">重置密码</button>` : ""}
+              ${manage && u.username !== state.user.username ? `<button class="btn ghost sm" type="button" data-reset="${esc(u.username)}" data-initial="${!!u.needsPassword}" data-role="${esc(u.role)}">${u.needsPassword ? "设置密码" : "重置密码"}</button>` : ""}
               ${manage && u.username !== "admin" && u.username !== state.user.username ? `<button class="btn ghost sm" type="button" data-del="${esc(u.username)}">删除</button>` : ""}
             </div>
           </div>`;
@@ -1431,7 +1460,9 @@
         document.getElementById("acct-name").scrollIntoView({ behavior: "smooth", block: "center" });
       } else if (reset) {
         state.resetUser = { username: reset.dataset.reset, role: reset.dataset.role };
-        document.getElementById("reset-title").textContent = `重置 ${state.resetUser.username} 的密码`;
+        const verb = reset.dataset.initial === "true" ? "设置" : "重置";
+        document.getElementById("reset-title").textContent = `${verb} ${state.resetUser.username} 的密码`;
+        document.getElementById("confirm-reset").textContent = "确认" + verb;
         document.getElementById("reset-pwd").value = "";
         document.getElementById("reset-confirm").value = "";
         document.getElementById("reset-panel").classList.remove("hidden");
@@ -1471,7 +1502,7 @@
       const res = await fetch("/api/users/password", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: target.username, password }) });
       const data = await res.json();
       if (!res.ok) { flash("acct-hint", "重置失败：" + (data.error || res.status)); return; }
-      cancelPasswordReset(); flash("acct-hint", target.role === "classroom" ? "录入账号密码已重置。" : "密码已重置，该账号须在下次登录时改密。"); loadUsers();
+      cancelPasswordReset(); flash("acct-hint", target.role === "classroom" ? "录入账号密码已保存。" : "密码已重置，该账号须在下次登录时改密。"); loadUsers();
     });
     document.getElementById("add-acct").addEventListener("click", async () => {
       const username = document.getElementById("acct-name").value.trim();
@@ -1501,7 +1532,7 @@
       "backup.daily": "每日备份", "backup.create": "手动备份", "backup.failed": "备份失败", "backup.settings": "修改备份计划", "backup.download": "下载数据库备份",
       "class.board_theme": "修改教室主题色",
       "homework.save": "保存作业", "subjects.update": "修改学科", "class.create": "创建班级",
-      "subject.pin_set": "设置学科 PIN", "subject.lock": "锁定学科作业", "subject.unlock": "解锁学科作业",
+      "class.pin_set": "设置本班通用 PIN", "subject.pin_set": "设置学科 PIN", "subject.lock": "锁定学科作业", "subject.unlock": "解锁学科作业",
       "class.teacher_password_set": "设置班主任初始密码",
       "class.update": "修改班级", "class.archive": "归档班级", "class.restore": "恢复班级", "class.delete": "删除班级", "class.font_scale": "修改海报字号",
       "user.create": "创建账号", "user.update": "修改账号资料", "user.upsert": "创建或更新账号", "user.delete": "删除账号", "password.change": "修改本人密码",

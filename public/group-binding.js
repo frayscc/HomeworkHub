@@ -67,7 +67,7 @@ function createGroupBinding({cq, apply}) {
     el('mode').value = data.mode;
     el('test').hidden = !caps.test || !data.configured;
     el('unlink').hidden = !caps.unlink;
-    el('replace').hidden = !(data.configured || data.systemConfigured) || !caps.binding;
+    el('replace').hidden = !data.configured || !caps.binding;
     el('existing').hidden = !data.bound;
     el('guide').hidden = true;
     guiding = false;
@@ -157,7 +157,7 @@ function createGroupBinding({cq, apply}) {
   }
   next.onclick = ()=>run(async()=>{
     if (job) return advance(job.stage==='confirm'?'confirm':job.stage==='checked'?'test':'check');
-    const data = await api('binding',{mode:el('mode').value,replace:schedule.bound,botId:candidate || schedule.botId});
+    const data = await api('binding',{mode:el('mode').value,replace:schedule.bound || !!schedule.replacing,botId:candidate || schedule.botId});
     job = {...data,until:new Date(data.expiresAt).toLocaleTimeString('zh-CN',{hour12:false})};
     show({...data,stage:'waiting'});
   });
@@ -173,10 +173,6 @@ function createGroupBinding({cq, apply}) {
   });
   el('replace').onclick = ()=>{
     if (!confirm('确认重新绑定？新群验证成功前保留原绑定。')) return;
-    if (!schedule.configured && schedule.systemConfigured) {
-      candidate='system';
-      schedule={...schedule,configured:true};
-    }
     begin();
   };
   el('unlink').onclick = ()=>run(async()=>{
@@ -199,7 +195,7 @@ function createGroupBinding({cq, apply}) {
   async function refresh(check = false) {
     if (!schedule || job || guiding || busy) return;
     try {
-      const data = check && schedule.capabilities.permissions ? await api('refresh',{}) : await api('schedule');
+      const data = check && schedule.botId && schedule.capabilities.permissions ? await api('refresh',{}) : await api('schedule');
       if (!job && !guiding && !busy) render(data.schedule);
     } catch { feedback('暂时无法更新推送状态，请稍后刷新。'); }
   }
@@ -211,6 +207,6 @@ function createGroupBinding({cq, apply}) {
       candidate=id;
       el('invite').hidden=true;
       el('invite-help').textContent='用手机 QQ 在机器人资料页选择「添加到群聊」，再请群主开启机器人主动发言。';
-      render(id && (id!==data.botId || !data.configured)?{...data,configured:id!=='system'||data.systemConfigured,mode:id==='system'?data.mode:'websocket'}:data);
+      render(id && (id!==data.botId || !data.configured)?{...data,configured:true,mode:'websocket'}:data);
     },open() { opened=true; invite(); refresh(true); }};
 }

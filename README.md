@@ -2,7 +2,7 @@
 
 课代表逐行登记作业，学生在教室大屏上看全班任务。第二天早上，点一下「今日要交」，就能按学科核对要收的作业。
 
-**v2.0.0** · [MIT 许可证](./LICENSE) · [使用指南](./docs/guide.md) · [版本变化](./CHANGELOG.md) · [升级已有站点](./DEPLOY.md#升级和回滚)
+**v2.1.0** · [MIT 许可证](./LICENSE) · [使用指南](./docs/guide.md) · [版本变化](./CHANGELOG.md) · [升级已有站点](./DEPLOY.md#升级和回滚)
 
 ![模拟班级的作业登记页，三栏显示七个学科、锁定状态和上交日期](./docs/images/classroom.png)
 
@@ -43,8 +43,8 @@ docker compose exec -T homework cat /app/data/initial-admin-password.txt
 **镜像尚未发布或需要从源码构建时**，改用以下命令。
 
 ```bash
-docker build --build-arg APP_VERSION=2.0.0 -t homeworkhub:2.0.0-local .
-HOMEWORKHUB_IMAGE=homeworkhub:2.0.0-local docker compose up -d --wait --pull never
+docker build --build-arg APP_VERSION=2.1.0 -t homeworkhub:2.1.0-local .
+HOMEWORKHUB_IMAGE=homeworkhub:2.1.0-local docker compose up -d --wait --pull never
 docker compose exec -T homework cat /app/data/initial-admin-password.txt
 ```
 
@@ -58,7 +58,7 @@ docker compose exec -T homework cat /app/data/initial-admin-password.txt
 
 ## 第一次上课前
 
-- 新站点在「设置第一间教室」填写校名、班名，选择小学、初中或高中模板，设置独立的教室录入账号。已有班级可直接在「班级管理」绑定班主任和调整账号。
+- 新站点在「设置第一间教室」填写校名、班名，选择小学、初中或高中模板，班级名称使用六位班级号加「班」（如 `202415班`）。系统自动创建同号录入账号，未设置密码前无法登录。已有班级可直接在「班级管理」绑定班主任和调整账号。
 - 「创建演示班」提供独立的模拟作业。试用结束后在工作台清理演示班。请勿在演示班登记正式作业。
 - 在「学科设置」中排列学科，按需设置各科 PIN。教室账号只能修改今天的作业，默认隐藏改密与退出入口。
 - 用昨天布置、今天到期的一条示例作业测试收作业页面。确认时区和接收群后再开启定时推送。

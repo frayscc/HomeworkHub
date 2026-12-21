@@ -2,6 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createTextSender, formatHomeworkText, splitText } from '../lib/push.mjs';
 
+test('QQ shows individual deadlines without changing other channels',()=>{
+  const rows=[{subject:'数学',content:'练习',dueDate:'2027-01-02'},{subject:'数学',content:'复习'}];
+  const args=['2026-12-22',['数学'],rows];
+  assert.match(formatHomeworkText(...args,true),/①练习（1月2日上交）\n②复习\n/);
+  assert.doesNotMatch(formatHomeworkText(...args),/上交/);
+});
+
 test('text notices follow configured subject order and saved item order', () => {
   const items = [
     { subject: '语文', content: '预习课文', sortOrder: 1 },

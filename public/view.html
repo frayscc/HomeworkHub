@@ -170,7 +170,7 @@
         card.innerHTML = `<div class="c-top"><span class="c-pill">${HomeworkDisplay.icon(name)}${esc(name)}</span><span class="c-en">${esc(SUBJECT_EN[name] || "")}</span></div>${body}`;
         const locks = state.subjectLocks;
         if (locks?.date === state.selected) {
-          const status = locks.locked.includes(name) ? "locked" : locks.configured.includes(name) ? "open" : "unset";
+          const status = locks.locked.includes(name) ? "locked" : locks.classPinConfigured || locks.configured.includes(name) ? "open" : "unset";
           card.querySelector(".c-top").append(subjectLockIndicator(name, status));
         }
         grid.appendChild(card);

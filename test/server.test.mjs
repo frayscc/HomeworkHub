@@ -114,7 +114,7 @@ test('onboarding, disposable demo and guarded recovery with a safety copy', asyn
   const dashboard = async auth => (await api('/api/dashboard', { cookie:auth })).json();
   assert.equal((await dashboard(cookie)).setup.available, true);
   const { name } = await (await post('backups')).json();
-  const setup = { school:'测试学校', name:'一班', username:'entry_test', password:randomBytes(16).toString('hex'), subjects:['语文','数学','英语'] };
+  const setup = { school:'测试学校', name:'202415班', username:'202415', password:randomBytes(16).toString('hex'), subjects:['语文','数学','英语'] };
   assert.equal((await post('setup', { ...setup, subjects:[] })).status, 400);
   assert.equal((await post('setup', setup)).status, 200);
   assert.equal((await post('setup', setup)).status, 409);
@@ -193,7 +193,7 @@ test('creating an existing username cannot silently replace its password', async
 test('admin can inspect accounts, edit profile separately, and reset another password', async () => {
   const admin = await login('admin', ADMIN_PASSWORD);
   const createdClass = await (await api('/api/classes', {
-    method: 'POST', cookie: admin.cookie, body: { name: '账号测试班', slug: 'account-test' }
+    method: 'POST', cookie: admin.cookie, body: { name: '202421班', slug: 'account-test' }
   })).json();
   const classId = createdClass.class.id;
   await api('/api/users', {
@@ -498,7 +498,7 @@ test('push settings persist per class, omit credentials, and enforce the channel
   const admin = await login('admin', ADMIN_PASSWORD);
   assert.equal((await api('/api/qq/schedule', { cookie: admin.cookie })).status, 403);
   assert.equal((await api('/api/wecom/schedule', { method: 'PUT', cookie: admin.cookie, body: {} })).status, 403);
-  const classRes = await api('/api/classes', { method: 'POST', cookie: admin.cookie, body: { name: 'Push scope test', slug: 'push-scope-test' } });
+  const classRes = await api('/api/classes', { method: 'POST', cookie: admin.cookie, body: { name: '202422班', slug: 'push-scope-test' } });
   const { class: cls } = await classRes.json();
   await api('/api/users', { method: 'POST', cookie: admin.cookie, body: { role: 'teacher', classId: cls.id, username: 'push_head', password: 'push-head-pass', mustChangePassword: false } });
   const { cookie } = await login('push_head', 'push-head-pass');
@@ -511,7 +511,8 @@ test('push settings persist per class, omit credentials, and enforce the channel
   assert.equal(saved.status, 200);
   for (const response of [saved, await api('/api/qq/schedule', { cookie })]) {
     const { schedule } = await response.json();
-    assert.equal(schedule.configured,true);
+    assert.equal(schedule.configured,false);
+    assert.doesNotMatch(JSON.stringify(schedule),/system|系统机器人/);
     assert.equal(schedule.bound,false);
     assert.equal(schedule.active,false);
     assert.equal(schedule.time,'17:30');
@@ -551,7 +552,7 @@ test('robot scans, group changes and QQ scheduling require a teacher with explic
   assert.equal((await get(head,'schedule?class=default')).status,403);
 });
 
-test('QQ binding requires a teacher, a live code and a signed group mention', async () => {
+test('teachers cannot select system bots, signed system webhooks remain supported', async () => {
   const { cookie } = await login('push_head', 'push-head-pass');
   const path = '/api/qq/binding';
   const start = () => api(path, { method:'POST', cookie, body:{mode:'webhook'} });
@@ -559,12 +560,9 @@ test('QQ binding requires a teacher, a live code and a signed group mention', as
     assert.equal((await api(path, { method:'POST', cookie:other.cookie, body:{} })).status, 403);
   }
   assert.equal((await api(path+'?class=default', { method:'POST', cookie, body:{} })).status, 403);
-  const cancelled = await (await start()).json();
-  assert.equal((await api(path+'?id='+cancelled.id, { cookie, method:'DELETE' })).status, 200);
-  const attempt = await (await start()).json();
-  assert.ok(attempt.id && attempt.code);
-  assert.ok(!JSON.stringify(attempt).includes('test-secret'));
-  const status = async () => (await api(path+'?id='+attempt.id, {cookie})).json();
+  assert.equal((await start()).status,403);
+  assert.equal((await api(path,{method:'POST',cookie,body:{botId:'system'}})).status,403);
+  assert.equal((await api('/api/qq/invitation?bot=system',{cookie})).status,403);
   const key = createPrivateKey({format:'der',type:'pkcs8',key:Buffer.concat([
     Buffer.from('302e020100300506032b657004220420','hex'),Buffer.from('test-secret'.repeat(3).slice(0,32))
   ])});
@@ -579,30 +577,20 @@ test('QQ binding requires a teacher, a live code and a signed group mention', as
   const challenge = await (await callback({op:13,d:{event_ts:ts,plain_token:'QQtoken42'}})).json();
   assert.equal(challenge.plain_token,'QQtoken42');
   assert.ok(verify(null,Buffer.from(ts+'QQtoken42'),key,Buffer.from(challenge.signature,'hex')));
-  const event = {op:0,t:'GROUP_AT_MESSAGE_CREATE',d:{content:' /绑定 '+attempt.code,group_openid:'QQ_NEW_123456'}};
-  await callback({...event,d:{...event.d,content:'绑定 '+cancelled.code}});
-  await callback({...event,t:'GROUP_MESSAGE_CREATE'});
-  await callback(event,{'x-bot-appid':'654321'});
+  const event = {op:0,t:'GROUP_DEL_ROBOT',d:{group_openid:'QQ_NEW_123456'}};
+  assert.equal((await callback(event,{'x-bot-appid':'654321'})).status,403);
   assert.equal((await callback(event,{'x-signature-ed25519':'00'.repeat(64)})).status,403);
-  assert.equal((await status()).stage,'waiting');
   assert.equal((await callback(event)).status,200);
-  await callback({...event,d:{...event.d,group_openid:'ANOTHER_GROUP'}});
-  const result = await status();
-  assert.equal(result.stage,'identified');
-  const otherSession = await login('push_head','push-head-pass');
-  assert.equal((await api(path+'?id='+attempt.id, {cookie:otherSession.cookie})).status,410);
-  assert.equal((await api(path+'?id='+attempt.id, {method:'POST',cookie,body:{action:'confirm',pin:'123456'}})).status,409);
   const schedule = (await (await api('/api/qq/schedule',{cookie})).json()).schedule;
   assert.equal(schedule.bound,false);
   assert.equal(schedule.time,'17:30');
-  assert.equal((await api('/api/qq/unlink',{cookie,method:'POST',body:{}})).status,400);
+  assert.equal((await api('/api/qq/unlink',{cookie,method:'POST',body:{}})).status,403);
   assert.equal((await api('/api/qq/binding',{cookie,method:'POST',body:{appId:'bad'}})).status,400);
   const help = await api('/api/qq/assistance',{cookie,method:'POST',body:{}});
   assert.equal((await help.json()).schedule.help,true);
   const admin = await login('admin',ADMIN_PASSWORD);
   const dashboard = await (await api('/api/dashboard',{cookie:admin.cookie})).json();
   assert.ok(dashboard.classes.some(c=>c.slug==='push-scope-test' && c.needsRobotHelp));
-  assert.ok(!JSON.stringify(result).includes('test-secret'));
 });
 
 test('concurrent edits to different subjects are merged without data loss', async () => {
@@ -739,7 +727,7 @@ test('due-item queries require login and remain isolated by class', async () => 
   assert.equal((await api('/api/due-items?date=2025-09-02')).status, 401);
   const admin = await login('admin', ADMIN_PASSWORD);
   const created = await (await api('/api/classes', {
-    method: 'POST', cookie: admin.cookie, body: { name: '上交测试班', slug: 'due-test' }
+    method: 'POST', cookie: admin.cookie, body: { name: '202423班', slug: 'due-test' }
   })).json();
   const date = '2025-09-01';
   const dueDate = '2025-09-02';
@@ -756,7 +744,7 @@ test('due-item queries require login and remain isolated by class', async () => 
 test('today-due summary defaults to the authoritative server date', async () => {
   const admin = await login('admin', ADMIN_PASSWORD);
   const created = await (await api('/api/classes', {
-    method: 'POST', cookie: admin.cookie, body: { name: '今日汇总测试班', slug: 'today-due-summary' }
+    method: 'POST', cookie: admin.cookie, body: { name: '202424班', slug: 'today-due-summary' }
   })).json();
   const dueDate = todayKey();
   const assigned = new Date(`${dueDate}T00:00:00Z`);
@@ -820,7 +808,7 @@ test('the retired image endpoints do not render or send images', async () => {
 
 test('admin can create a class and bind a teacher to it', async () => {
   const admin = await login('admin', ADMIN_PASSWORD);
-  const created = await (await api('/api/classes', { method: 'POST', cookie: admin.cookie, body: { name: '三年二班', slug: '3b' } })).json();
+  const created = await (await api('/api/classes', { method: 'POST', cookie: admin.cookie, body: { name: '202425班', slug: '3b' } })).json();
   assert.equal(created.ok, true);
   const classId = created.class.id;
   const r = await api('/api/users', { method: 'POST', cookie: admin.cookie, body: { username: 'teacher3b', password: 'pass1234', role: 'classroom', classId, mustChangePassword: false } });
@@ -831,14 +819,14 @@ test('admin can create a class and bind a teacher to it', async () => {
 
 test('duplicate class slug is rejected', async () => {
   const admin = await login('admin', ADMIN_PASSWORD);
-  const res = await api('/api/classes', { method: 'POST', cookie: admin.cookie, body: { name: '又一个三年二班', slug: '3b' } });
+  const res = await api('/api/classes', { method: 'POST', cookie: admin.cookie, body: { name: '202426班', slug: '3b' } });
   assert.equal(res.status, 409);
 });
 
 test('classes can be archived, restored, and only then permanently deleted', async () => {
   const admin = await login('admin', ADMIN_PASSWORD);
   const created = await (await api('/api/classes', {
-    method: 'POST', cookie: admin.cookie, body: { name: '毕业测试班', slug: 'graduated-test' }
+    method: 'POST', cookie: admin.cookie, body: { name: '202427班', slug: 'graduated-test' }
   })).json();
   const classId = created.class.id;
 
@@ -885,7 +873,7 @@ test('default class may be archived but cannot be deleted', async () => {
 
 test('homework is isolated between classes', async () => {
   const admin = await login('admin', ADMIN_PASSWORD);
-  const created = await (await api('/api/classes', { method: 'POST', cookie: admin.cookie, body: { name: '四年一班', slug: '4a' } })).json();
+  const created = await (await api('/api/classes', { method: 'POST', cookie: admin.cookie, body: { name: '202428班', slug: '4a' } })).json();
   const classId = created.class.id;
   await api('/api/users', { method: 'POST', cookie: admin.cookie, body: { username: 'teacher4a', password: 'pass1234', role: 'teacher', classId, mustChangePassword: false } });
 
@@ -1015,8 +1003,11 @@ test('administrators can create a class with a head teacher and update the bindi
   const { cookie } = await login('admin', ADMIN_PASSWORD);
   const teacher = { username: 'new_head_class', password: 'teacherpass123' };
   const create = body => api('/api/classes', { method: 'POST', cookie, body });
-  assert.equal((await create({ name: '测试班', teacher: { username: teacher.username } })).status, 400);
-  const created = await create({ name: '测试班', teacher });
+  assert.equal((await create({ name: '202429班', teacher: { username: teacher.username } })).status, 400);
+  assert.equal((await create({name:'测试班'})).status,400);
+  assert.equal((await create({name:'202440班',teacher:{username:'202440',password:teacher.password}})).status,409);
+  const created = await create({ name: '202429班', teacher });
+  assert.equal((await create({name:'202429班',slug:'another-slug'})).status,409);
   assert.equal(created.status, 200);
   const result = await created.json();
   assert.equal(result.class.teacher, teacher.username);
@@ -1029,7 +1020,7 @@ test('administrators can create a class with a head teacher and update the bindi
   assert.equal(me.user.classId, result.class.id);
 
   const update = body => api('/api/classes', {
-    method: 'PUT', cookie, body: { id: result.class.id, name: '更新班级', slug: 'updated-class', ...body }
+    method: 'PUT', cookie, body: { id: result.class.id, name: '202430班', slug: 'updated-class', ...body }
   });
   assert.equal((await update({ teacher: { username: 'admin', password: 'different-password' } })).status, 409);
   assert.equal((await update({ slug: 'updated-class', teacher: { username: teacher.username, password: 'reset-password' } })).status, 200);
@@ -1041,14 +1032,14 @@ test('administrators can create a class with a head teacher and update the bindi
   assert.equal((await api('/api/state', { cookie: updatedLogin.cookie })).status, 401);
   const list = await (await api('/api/classes', { cookie })).json();
   assert.equal(list.classes.find(cls => cls.id === result.class.id).teacher, 'replacement_head');
-  assert.equal((await create({ name: '另一个班级', teacher: { username: 'replacement_head' } })).status, 409);
+  assert.equal((await create({ name: '202431班', teacher: { username: 'replacement_head' } })).status, 409);
   const after = await (await api('/api/classes', { cookie })).json();
   assert.equal(after.classes.length, list.classes.length);
 });
 
 test('board colors are admin-only, class-scoped and pushed with live tomorrow counts', async () => {
   const { cookie } = await login('admin', ADMIN_PASSWORD);
-  const created = await api('/api/classes', { method: 'POST', cookie, body: { name: '主题班', slug: 'palette-test' } });
+  const created = await api('/api/classes', { method: 'POST', cookie, body: { name: '202432班', slug: 'palette-test' } });
   const id = (await created.json()).class.id;
   const set = (boardTheme, auth = cookie, target = id) => api('/api/classes/board-theme?class=' + target, {
     method: 'PUT', cookie: auth, body: { boardTheme }
@@ -1081,7 +1072,7 @@ test('board colors are admin-only, class-scoped and pushed with live tomorrow co
 
 test('empty homework skips both channels before accessing a robot', async () => {
   const { cookie } = await login('admin', ADMIN_PASSWORD);
-  const created = await api('/api/classes', { method: 'POST', cookie, body: { name: '空作业测试', slug: 'empty-push-class' } });
+  const created = await api('/api/classes', { method: 'POST', cookie, body: { name: '202433班', slug: 'empty-push-class' } });
   const { class: cls } = await created.json();
   for (const channel of ['qq', 'wecom']) {
     const path = '/api/' + channel + '/send-text?class=' + cls.id;
@@ -1141,18 +1132,28 @@ test('head teachers can set and reset PINs only in their own class', async () =>
   assert.equal((await change('lock')).status, 200);
   assert.equal((await change('unlock', '823941')).status, 403);
   assert.equal((await change('unlock', '752401')).status, 200);
+  const common=(id,pin)=>api('/api/subject-locks?class='+id,{method:'PUT',cookie,body:{action:'configureClass',pin}});
+  assert.equal((await common('default','732189')).status,403);
+  assert.equal((await common(user.classId,'752401')).status,409);
+  assert.equal((await common(user.classId,'732189')).status,200);
+  assert.equal((await configure(user.classId,'732189')).status,409);
+  assert.equal((await change('lock')).status,200);
+  assert.equal((await change('unlock','732189')).status,200);
 });
 
 test('head teachers manage a shared entry account only in their own class', async () => {
   const head = await login('teacher4a', 'pass1234');
   const me = await (await api('/api/auth/me', { cookie: head.cookie })).json();
   const classId = me.user.classId;
-  const payload = { username: 'entry4a', password: 'entry1234', role: 'classroom' };
+  const payload = { username: '202428', password: 'entry1234', role: 'classroom' };
   const create = body => api('/api/users', { method: 'POST', cookie: head.cookie, body });
   assert.equal((await create({ ...payload, role: 'admin' })).status, 403);
   assert.equal((await create({ ...payload, role: 'subject_teacher' })).status, 400);
   assert.equal((await create({ ...payload, classId: 'default' })).status, 403);
-  assert.equal((await create(payload)).status, 200);
+  assert.equal((await login(payload.username,'')).status,401);
+  const pending=await (await api('/api/users?class='+classId,{cookie:head.cookie})).json();
+  assert.ok(pending.users.some(u=>u.username===payload.username && u.needsPassword));
+  assert.equal((await api('/api/users/password',{method:'PUT',cookie:head.cookie,body:payload})).status,200);
   assert.equal((await create({ ...payload, username: 'second_entry4a' })).status, 409);
   assert.equal((await api('/api/users?class=default', { cookie: head.cookie })).status, 403);
   const accounts = await (await api('/api/users?class=' + classId, { cookie: head.cookie })).json();
@@ -1166,6 +1167,7 @@ test('head teachers manage a shared entry account only in their own class', asyn
   const body = { date: '2020-12-03', entries: { '语文': '本班历史作业' } };
   assert.equal((await api('/api/day', { method: 'PUT', cookie, body })).status, 403);
   assert.equal((await api('/api/qq/schedule', { cookie })).status, 403);
+  assert.equal((await api('/api/subject-locks',{method:'PUT',cookie,body:{action:'configureClass',pin:'222333'}})).status,403);
   assert.equal((await api('/api/users', { cookie })).status, 401);
   const reset = username => api('/api/users/password', {
     method: 'PUT', cookie: head.cookie, body: { username, password: 'new-entry-pass' }
@@ -1190,7 +1192,7 @@ test('class overview, delivery preview and hidden homework stay scoped and consi
   }
   assert.equal((await api('/api/deliveries', { cookie: classroom })).status, 403);
   assert.equal((await api('/api/state?class=unknown-4', { cookie })).status, 404);
-  const created = await api('/api/classes', { method: 'POST', cookie, body: { name: '验收班', slug: 'verify4' } });
+  const created = await api('/api/classes', { method: 'POST', cookie, body: { name: '202434班', slug: 'verify4' } });
   const { class: cls } = await created.json();
   const query = '?class=' + cls.id;
   const get = async route => (await api('/api/' + route + query, { cookie })).json();

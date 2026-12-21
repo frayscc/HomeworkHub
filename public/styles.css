@@ -391,16 +391,36 @@ html[data-theme="dark"] .theme-toggle .i-moon { display: none; }
   display: grid; grid-template-columns: minmax(300px, 1fr) auto minmax(300px, 1fr);
   align-items: center; padding-top: 16px; padding-bottom: 16px;
 }
-.classroom-heading { display: flex; align-items: center; gap: 16px; min-width: 0; }
-.classroom-heading h1 { min-width: 0; font-size: 34px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.classroom-heading { --heading-size:34px; display: flex; align-items: center; gap: 16px; min-width: 0; }
+.classroom-heading h1 { min-width: 0; font-size: var(--heading-size); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .workspace-clock {
-  flex: 0 0 5ch;
-  inline-size: 5ch;
-  font: 600 1.25rem/1.2 ui-monospace, Consolas, monospace;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  color: var(--accent-deep);
+  --face:var(--accent-deep);
+  --tile:linear-gradient(to bottom,transparent calc(50% - .5px),rgb(0 0 0 / 25%) calc(50% - .5px) calc(50% + .5px),rgb(0 0 0 / 7%) calc(50% + .5px)),var(--face);
+  display:inline-flex; align-items:center; gap:.07em; flex:none;
+  font: 650 var(--heading-size)/1.23 ui-monospace, Consolas, monospace;
+  font-variant-numeric:tabular-nums; text-align:center; color:var(--accent-deep);
 }
+.clock-colon { width:.3em; display:grid; justify-content:center; }
+.clock-digit {
+  position:relative; width:.78em; background:var(--tile); color:var(--accent-on);
+  border-radius:.16em; box-shadow:0 1px 2px rgb(0 0 0 / 12%);
+}
+.clock-flap,.clock-flap span::before,.clock-flap::before,.clock-flap::after {
+  position:absolute; inset:0; border-radius:inherit; background:var(--tile);
+}
+.clock-flap { background:none; perspective:5em; }
+.clock-flap span::before { content:attr(data-old); clip-path:inset(50% 0 0); border-radius:.16em; }
+.clock-flap::before { content:attr(data-old); clip-path:inset(0 0 50%); animation:clock-out 360ms ease-in both; }
+.clock-flap::after { content:attr(data-next); clip-path:inset(50% 0 0); animation:clock-in 360ms ease-out both; }
+@keyframes clock-out {
+  0% { transform:rotateX(0); }
+  50%,100% { transform:rotateX(-90deg); filter:brightness(.7); }
+}
+@keyframes clock-in {
+  0%,50% { transform:rotateX(90deg); filter:brightness(.7); }
+  100% { transform:rotateX(0); }
+}
+@media (prefers-reduced-motion:reduce) { .clock-flap { display:none; } }
 .classroom-heading .title-divider { margin: 0 10px; color: var(--ink-faint); font-weight: 400; }
 .classroom-center { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
 .classroom-header > .tools { justify-content: flex-end; }
@@ -571,7 +591,7 @@ html[data-theme="dark"] .theme-toggle .i-moon { display: none; }
   .screen-fit .topbar { padding: 12px 36px 8px; gap: 12px; }
   .screen-fit .classroom-header { padding-top: 10px; padding-bottom: 10px; }
   .screen-fit .classroom-heading .daychip { width: 68px; height: 68px; border-radius: 19px; }
-  .screen-fit .classroom-heading h1 { font-size: 31px; }
+  .screen-fit .classroom-heading { --heading-size:31px; }
   .screen-fit .hero { padding: 4px 36px 12px; gap: 14px; align-items: center; }
   .screen-fit .daychip { width: 76px; height: 76px; border-radius: 21px; }
   .screen-fit .daychip .d-num { font-size: 38px; }
@@ -639,8 +659,7 @@ html[data-theme="dark"] .theme-toggle .i-moon { display: none; }
 }
 @media (min-width: 1181px) and (max-width: 1540px) {
   .screen-fit .classroom-header { padding-inline: 20px; gap: 8px; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
-  .screen-fit .classroom-heading h1 { font-size: 26px; }
-  .screen-fit .classroom-heading { gap: 8px; }
+  .screen-fit .classroom-heading { --heading-size:26px; gap:8px; }
   .screen-fit .classroom-header > .tools, .screen-fit .classroom-center { gap: 6px; }
   .screen-fit .classroom-header .pill { padding-inline: 8px; font-size: 12px; }
   .screen-fit .classroom-center :is(.btn, .date-trigger) { padding-inline: 11px; }
@@ -669,7 +688,9 @@ html[data-theme="dark"] .theme-toggle .i-moon { display: none; }
 @media (max-width: 560px) {
   .topbar, .hero { padding-left: 18px; padding-right: 18px; }
   .classroom-header { display: flex; align-items: stretch; }
-  .classroom-heading h1 { font-size: 27px; }
+  .classroom-header { padding-inline:14px; }
+  .classroom-heading { --heading-size:27px; gap:8px; flex-wrap:wrap; }
+  .classroom-heading .title-divider { margin:0 4px; }
   .classroom-center { justify-content: flex-start; }
   .classroom-header > .tools { justify-content: flex-start; }
   .board { padding-left: 18px; padding-right: 18px; }

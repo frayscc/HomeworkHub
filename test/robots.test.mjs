@@ -85,6 +85,26 @@ test('mock scan scoped to teacher and session, refresh, cancel, expiry and faile
   assert.doesNotMatch(JSON.stringify(m.inventory(f.amy)),/secret-|12345/);
 });
 
+test('school overview distinguishes unbound classes, paused plans, and previous test results',t=>{
+  const {store,manager}=fixture(t);
+  const view=()=>manager.overview().classes.find(c=>c.id==='two');
+  assert.equal(view().bot,'');
+  assert.equal(view().teacher,'bob');
+  assert.equal(view().status,'未绑定');
+  store.setQqSchedule('two',{...store.getQqSchedule('two'),active:false,groupOpenid:'GROUP_BBBB'});
+  store.setPushState('two','qq_official',{last:{ok:true,kind:'test',createdAt:'2026-12-21T08:00:00Z'}});
+  assert.equal(view().bot,'系统机器人');
+  assert.equal(view().status,'已暂停');
+  assert.equal(view().lastOk,true);
+  assert.equal(view().lastKind,'test');
+  assert.ok(manager.grant('two','amy','').ok);
+  assert.ok(manager.grant('two','','').error);
+  assert.equal(view().managerActive,true);
+  store.setClassArchived('two',true);
+  assert.equal(view(),undefined);
+  assert.ok(manager.grant('two','amy').error);
+});
+
 test('two personal bots use separate targets, scoped grants, encrypted secrets and scheduled proactive sends after restart',async t=>{
   const f=fixture(t), m=f.manager;
   const a=(await f.authorize(f.amy,'1001')).bot.id;
@@ -101,7 +121,10 @@ test('two personal bots use separate targets, scoped grants, encrypted secrets a
   assert.equal(f.store.getQqSchedule('default').groupOpenid,'GROUP_AAAA');
   assert.doesNotMatch(JSON.stringify(f.store.robotRows()),/secret-100/);
   const today=new Date().toISOString().slice(0,10);
-  for(const key of ['default','two','extra']) f.store.saveDay(key,today,{'语文':'任务 '+key});
+  for(const key of ['default','two','extra']) {
+    const content='任务 '+key;
+    f.store.saveDay(key,today,{语文:content},[{subject:'语文',content,dueDate:key==='two'?'2099-12-22':null}]);
+  }
   f.store.close();
   f.store=openStore(f.dir,['语文']);
   const sent=[];
@@ -115,15 +138,20 @@ test('two personal bots use separate targets, scoped grants, encrypted secrets a
     }});
   await app.runScheduledSendTick();
   await app.runScheduledSendTick();
-  assert.deepEqual(sent.sort(),[['GROUP_AAAA','QQBot token-1001','default'],['GROUP_BBBB','QQBot token-1002','two'],['GROUP_MORE','QQBot token-1001','extra']]);
+  assert.deepEqual(sent.sort(),[['GROUP_AAAA','QQBot token-1001','default'],['GROUP_BBBB','QQBot token-1002','two（12月22日上交）'],['GROUP_MORE','QQBot token-1001','extra']]);
   app.closeBindings();
 });
 
-test('migration encrypts legacy credentials, pauses retired targets without discarding history',t=>{
+test('migration encrypts legacy credentials, pauses retired targets without discarding history',async t=>{
   const f=fixture(t);
   f.store.close();
   const db=new Database(path.join(f.dir,'homework.db'));
   db.exec("UPDATE classes SET qq_app_id='111',qq_app_secret='legacy',qq_group_openid='GROUP_AAAA',qq_enabled=1");
+  db.exec(`DELETE FROM schema_meta WHERE key='migration:official-qq-only';
+    CREATE TABLE qmsg_accounts(id TEXT PRIMARY KEY, config TEXT NOT NULL);
+    INSERT INTO qmsg_accounts VALUES ('legacy','{}');
+    INSERT INTO audit_log(actor,action,class_id,target,details,created_at)
+    VALUES ('system','qq.send_scheduled','two','2026-01-01','{"provider":"qmsg","pending":true}','2026-01-01');`);
   db.prepare('INSERT INTO schema_meta VALUES (?,?)').run('push:qmsg:two',JSON.stringify({group:'12345'}));
   db.close();
   f.store=openStore(f.dir,['语文']);
@@ -131,6 +159,19 @@ test('migration encrypts legacy credentials, pauses retired targets without disc
   assert.equal(f.store.getQqSchedule('default').enabled,true);
   assert.equal(f.store.getQqSchedule('two').active,false);
   assert.equal(f.store.getPushState('two','qmsg').group,'12345');
+  const [history]=f.store.pushHistory('two');
+  assert.equal(history.retired,true);
+  assert.equal(history.pending,false);
+  assert.equal(history.provider,undefined);
+  const backups=backupService(f.dir,undefined,'test');
+  const name=await backups.create();
+  const copy=new Database(path.join(backups.folder,name),{readonly:true});
+  assert.equal(copy.prepare("SELECT 1 FROM sqlite_master WHERE name='qmsg_accounts'").get(),undefined);
+  copy.close();
+  f.store.setQqSchedule('two',{...f.store.getQqSchedule('two'),active:true,enabled:true});
+  f.store.close();
+  f.store=openStore(f.dir,['语文']);
+  assert.equal(f.store.getQqSchedule('two').enabled,true);
   const check=new Database(path.join(f.dir,'homework.db'),{readonly:true});
   assert.match(check.prepare('SELECT qq_app_secret FROM classes').get().qq_app_secret,/^vault1:/);
   check.close();
@@ -145,7 +186,8 @@ test('a different system AppID cannot silently reuse a previously bound openid',
   env.QQ_BOT_APP_ID='222';
   m.pinSystemTargets();
   assert.equal(m.credentials(f.store.getQqSchedule('default')),null);
-  assert.equal(m.credentials(m.candidate(f.amy,'default','system')).appId,'222');
+  assert.equal(m.candidate(f.amy,'default','system'),null);
+  assert.equal(m.candidate(f.amy,'default'),null);
 });
 
 test('restoring robot snapshots with the wrong key leaves the current school intact',async t=>{

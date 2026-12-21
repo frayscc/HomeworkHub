@@ -62,7 +62,7 @@
       button.className = "btn sm subject-pin-button";
       button.textContent = label;
       button.setAttribute("aria-label", subject + "：" + label);
-      if (action !== "configure") subjectLockIndicator(subject, action === "unlock" ? "locked" : "open", button);
+      if (action !== "configure" && action !== "configureClass") subjectLockIndicator(subject, action === "unlock" ? "locked" : "open", button);
       const request = { action, subject, ...options };
       button.onclick = async () => {
         if (action === "lock") {
@@ -83,9 +83,9 @@
           return;
         }
         task = request;
-        const actions = { configure: "设置 PIN", unlock: "解锁今日作业" };
+        const actions = { configureClass: "设置 PIN", configure: "设置 PIN", unlock: "解锁今日作业" };
         dialog.querySelector("h2").textContent = subject + " · " + actions[action];
-        hint.textContent = action === "unlock" ? "可使用该学科 PIN 或超级管理员 PIN。" : "";
+        hint.textContent = action === "unlock" ? "可使用该学科 PIN、本班通用 PIN 或超级管理员 PIN。" : "";
         input.value = "";
         dialog.showModal();
         input.focus();
