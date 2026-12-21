@@ -1,4 +1,5 @@
 data/
+qq-vault.key
 node_modules/
 .env
 .wrangler/

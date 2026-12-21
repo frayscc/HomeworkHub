@@ -2,6 +2,10 @@
 
 [首页](./README.md) · [使用指南](./docs/guide.md) · [配置参考](./docs/reference.md) · [Cloudflare Workers](./WORKERS.md)
 
+## 升级到 v2.0.0
+
+先停服并复制完整的 data 目录和部署配置，再启动新镜像。旧版官方 QQ 机器人和企业微信计划保留，原 Qmsg酱班级需要重新绑定官方机器人并启用。首次启动默认在数据目录生成 `qq-vault.key`，请单独安全备份，应用导出的数据库不含此文件。回滚时恢复升级前的完整副本并使用旧镜像，切勿让旧版直接读取新库。[迁移和密钥说明](./docs/reference.md#官方机器人接入与迁移)。
+
 ## 先选一种配置
 
 | 文件 | 适用环境 | 访问入口 |
@@ -20,7 +24,7 @@ cp -n .env.example .env
 chmod 600 .env
 ```
 
-- `HOMEWORKHUB_IMAGE` 选择已发布的完整版本，例如 `frayscc/homeworkhub:1.3.0`。尚未发布时请按[本地构建说明](./README.md#用-docker-在本机试用)使用本地镜像。
+- `HOMEWORKHUB_IMAGE` 选择已发布的完整版本，例如 `frayscc/homeworkhub:2.0.0`。尚未发布时请按[本地构建说明](./README.md#用-docker-在本机试用)使用本地镜像。
 - `TZ` 默认为 `Asia/Shanghai`，影响上交日期和定时任务。
 - `ADMIN_PASSWORD` 只用于首次创建管理员，可留空自动生成。手动设置时使用独立的 8–128 字符密码。含特殊字符时使用 Compose 支持的单引号格式。初始化完成后可清空此项并重建容器，已有账号不受影响。
 - 维护密钥、全局 PIN 和机器人凭据均为可选。不要将密钥写入受版本控制的 YAML，不要公开 `.env`、完整配置输出或容器检查结果。

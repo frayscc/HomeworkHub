@@ -527,33 +527,28 @@ test('push settings persist per class, omit credentials, and enforce the channel
   assert.equal(Object.hasOwn(schedule, 'webhook'), false);
 });
 
-test('Qmsg settings are write-only and class applications are isolated', async () => {
+test('robot scans, group changes and QQ scheduling require a teacher with explicit scope', async()=>{
   const admin=await login('admin',ADMIN_PASSWORD);
   const head=await login('push_head','push-head-pass');
   const entry=await login('classroom1','pass1234');
-  const post=(who,path,body)=>api('/api/qmsg/'+path,{method:'POST',cookie:who.cookie,body});
-  const key='test-qmsg-key';
-  assert.equal((await post(admin,'settings',{key,enabled:true,link:'https://qun.qq.com/example'})).status,200);
-  assert.doesNotMatch(JSON.stringify(await (await api('/api/qmsg/admin',{cookie:admin.cookie})).json()),/test-qmsg-key/);
-  for(const who of [head,entry]) {
-    assert.equal((await api('/api/qmsg/admin',{cookie:who.cookie})).status,403);
-    for(const action of ['settings','verify','admin-test'])
-      assert.equal((await post(who,action,{})).status,403);
+  const get=(who,path)=>api('/api/qq/'+path,{cookie:who.cookie});
+  const post=(who,path,body={})=>api('/api/qq/'+path,{method:'POST',cookie:who.cookie,body});
+  const approval={username:'push_head',confirm:true};
+  assert.equal((await get(entry,'robots')).status,403);
+  for (const path of ['robots/scan','robots/remove','binding','unlink','test']) {
+    assert.equal((await post(head,path+'?class=default',{confirm:true})).status,403);
+    assert.equal((await post(entry,path)).status,403);
   }
-  const body={group:'7654321',confirm:true};
-  for(const path of ['apply','cancel','confirm','test','unlink']){
-    assert.equal((await post(entry,path,body)).status,403);
-    assert.equal((await post(head,path+'?class=default',body)).status,403);
-    assert.equal((await post(head,path,{...body,classId:'default'})).status,403);
-  }
-  assert.equal((await post(head,'apply',{...body,group:'abc'})).status,409);
-  assert.equal((await post(head,'apply',body)).status,200);
-  const {schedule}=await (await api('/api/qq/schedule',{cookie:head.cookie})).json();
-  assert.doesNotMatch(JSON.stringify(schedule),/test-qmsg-key/);
-  const requestId=schedule.qmsg.request.requestId;
-  assert.equal((await post(head,'confirm',{requestId,pin:'ABCDEFGH'})).status,409);
-  assert.equal((await post(head,'cancel',{requestId})).status,200);
-  assert.equal((await post(admin,'settings',{enabled:false})).status,200);
+  assert.equal((await post(head,'robots/grant?class=default',approval)).status,403);
+  assert.equal((await post(admin,'robots/grant?class=default',approval)).status,200);
+  const inventory=await (await get(head,'robots')).json();
+  assert.ok(inventory.classes.some(c=>c.id==='default'));
+  assert.doesNotMatch(JSON.stringify(inventory),/appSecret|appId|test-secret/);
+  assert.equal((await get(head,'schedule?class=default')).status,200);
+  assert.equal((await post(head,'send-text?class=default',{content:'test'})).status,403);
+  assert.equal((await post(head,'binding?class=default',{botId:'invalid'})).status,403);
+  assert.equal((await post(admin,'robots/grant?class=default',{username:'',confirm:true})).status,200);
+  assert.equal((await get(head,'schedule?class=default')).status,403);
 });
 
 test('QQ binding requires a teacher, a live code and a signed group mention', async () => {

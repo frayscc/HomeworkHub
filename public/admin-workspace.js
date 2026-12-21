@@ -213,7 +213,7 @@ function createAdminWorkspace({ state, esc, cq, isAdmin, switchClass, selectPane
     $("delivery-plans").innerHTML=data.schedules.map(s=>{
       const last=history.find(r=>r.channel===s.channel);
       const next=!s.active?"渠道已关闭":!s.enabled?"未启用定时推送":"每天 "+s.time+" · "+data.timezone+(s.lastSentDate===data.today?" · 今日已执行":"");
-      return '<div class="panel plan"><h3>'+(s.provider==='qmsg'?'Qmsg酱':channels[s.channel])+'</h3><span>'+esc(next)+'</span><small>最近记录　'+timestamp(last?.createdAt)+'</small></div>';
+      return '<div class="panel plan"><h3>'+channels[s.channel]+'</h3><span>'+esc(next)+'</span><small>最近记录　'+timestamp(last?.createdAt)+'</small></div>';
     }).join("");
     renderHistory();
   }
@@ -229,10 +229,8 @@ function createAdminWorkspace({ state, esc, cq, isAdmin, switchClass, selectPane
     pending.channel=channel;
     $("preview-meta").textContent=pending.name+" · "+(channels[channel]||"请选择推送渠道")+
       (pending.retry?" · 将完整重发最新内容，部分成功的消息可能重复。":"");
-    const q=channel==="qq" && pending.qmsg;
-    if(q) $("preview-meta").textContent+=" · Qmsg酱 · "+q.parts.length+" 段 · "+q.warning;
-    $("preview-text").textContent=q?.parts.length?q.parts.join("\n──── 分段 ────\n"):pending.text||"本班今天尚未登记作业。";
-    $("preview-confirm").hidden=!channel||!pending.text||!!q?.blocked;
+    $("preview-text").textContent=pending.text||"本班今天尚未登记作业。";
+    $("preview-confirm").hidden=!channel||!pending.text;
     $("preview-choices").hidden=!!channel||!pending.text;
   }
   async function preview(channel, notice, retry=false, onSent) {
@@ -251,16 +249,9 @@ function createAdminWorkspace({ state, esc, cq, isAdmin, switchClass, selectPane
     try {
       if(!notice && !await flushPendingSave()) throw new Error("请先处理录入页的保存提示。");
       const data=await api("deliveries?class="+encodeURIComponent(id));
-      if(notice) {
-        data.preview=notice;
-        if(data.qmsg) {
-          const res=await fetch("/api/qmsg/preview",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({text:notice})});
-          if(!res.ok) throw Error("无法预览通知。");
-          data.qmsg={...await res.json(),binding:data.qmsg.binding};
-        }
-      }
+      if(notice) data.preview=notice;
       if(request!==previewRequest||!dialog.open||id!==state.classId) return;
-      pending={id,name:cls.name,text:data.preview,date:data.today,notice,retry,onSent,qmsg:data.qmsg};
+      pending={id,name:cls.name,text:data.preview,date:data.today,notice,retry,onSent,revision:data.schedules.find(s=>s.channel==='qq')?.revision};
       $("preview-text").textContent=data.preview||"本班今天尚未登记作业。";
       choose(channel);
     } catch(error) { if(request===previewRequest) $("preview-text").textContent=error.message; }
@@ -275,7 +266,7 @@ function createAdminWorkspace({ state, esc, cq, isAdmin, switchClass, selectPane
     try {
       const response=await fetch("/api/"+task.channel+"/send-text?class="+encodeURIComponent(task.id),{
         method:"POST",headers:{"content-type":"application/json"},
-        body:JSON.stringify({binding:task.qmsg?.binding,provider:task.channel==="qq"?(task.qmsg?"qmsg":"qq_official"):"wecom",
+        body:JSON.stringify({revision:task.revision,provider:task.channel==="qq"?"qq_official":"wecom",
           ...(task.notice?{content:task.notice}:{preview:task.text,date:task.date})})
       });
       const data=await response.json();

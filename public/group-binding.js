@@ -4,13 +4,16 @@ function createGroupBinding({cq, apply}) {
   const states = {unbound:'未绑定',bound:'已绑定',denied:'权限不足',left:'机器人已退群',error:'服务异常',check:'待检查'};
   const modes = {websocket:'WebSocket · 局域网可用',webhook:'Webhook · 已配置公网回调'};
   const next = el('bind'), status = el('bind-status'), result = el('result');
+  let candidate, generation=0;
   let schedule, job, opened = false, guiding = false, busy = false, profile;
   async function api(path,body,method = body ? 'POST' : 'GET') {
-    const response = await fetch('/api/qq/'+path+'?'+cq()+(path==='binding' && job ? '&id='+job.id : ''), {
+    const scope=generation;
+    const response = await fetch('/api/qq/'+path+'?'+cq()+(path==='invitation' && candidate?'&bot='+encodeURIComponent(candidate):'')+(path==='binding' && job ? '&id='+job.id : ''), {
       method, headers:{'content-type':'application/json'}, body:body && JSON.stringify(body),
       signal:AbortSignal.timeout(35000)
     });
     const data = await response.json();
+    if (scope!==generation) throw new Error('已切换机器人');
     if (!response.ok) throw Object.assign(new Error(data.error || '操作未完成。'),{status:response.status});
     return data;
   }
@@ -64,11 +67,13 @@ function createGroupBinding({cq, apply}) {
     el('mode').value = data.mode;
     el('test').hidden = !caps.test || !data.configured;
     el('unlink').hidden = !caps.unlink;
-    el('replace').hidden = !data.configured || !caps.binding;
+    el('replace').hidden = !(data.configured || data.systemConfigured) || !caps.binding;
     el('existing').hidden = !data.bound;
     el('guide').hidden = true;
     guiding = false;
-    if (!data.configured) el('help').open = true;
+    el('help').open=!data.configured;
+    if (candidate && candidate!==data.botId && data.configured) begin();
+    else if (!data.configured) el('help').open = true;
     else if (!data.bound && caps.binding==='group_mention') begin();
   }
   function begin() {
@@ -83,6 +88,8 @@ function createGroupBinding({cq, apply}) {
     job = null;
     el('command').value = el('pin').value = '';
     el('copy').textContent = '复制口令';
+    candidate=undefined;
+    profile=null;
     render(schedule);
   }
   function later(current) {
@@ -110,7 +117,7 @@ function createGroupBinding({cq, apply}) {
     if (data.stage==='waiting') {
       job.ready = data.ready;
       el('command').value = data.ready ? '绑定 '+job.code : '';
-      step(1,'等待验证',data.ready ? '在目标群 @机器人 并发送下方口令。'+job.until+' 前有效，请勿转发。' : '正在连接 QQ 网关…');
+      step(1,'等待验证',data.ready ? '在目标群 @机器人 并发送下方口令。'+job.until+' 前有效，请勿转发。' : data.reconnecting?'连接中断，正在重连（'+data.reconnecting+'/3）…':'正在连接 QQ 网关…');
     } else if (data.stage==='confirm') {
       step(4,'等待确认','请核对目标群，填写该群收到的 6 位验证码。确认后生效。','确认绑定');
     } else if (data.stage==='checked') {
@@ -150,7 +157,7 @@ function createGroupBinding({cq, apply}) {
   }
   next.onclick = ()=>run(async()=>{
     if (job) return advance(job.stage==='confirm'?'confirm':job.stage==='checked'?'test':'check');
-    const data = await api('binding',{mode:el('mode').value,replace:schedule.bound});
+    const data = await api('binding',{mode:el('mode').value,replace:schedule.bound,botId:candidate || schedule.botId});
     job = {...data,until:new Date(data.expiresAt).toLocaleTimeString('zh-CN',{hour12:false})};
     show({...data,stage:'waiting'});
   });
@@ -161,9 +168,17 @@ function createGroupBinding({cq, apply}) {
   el('cancel').onclick = ()=>run(async()=>{
     if (job) await api('binding',undefined,'DELETE');
     reset();
+    apply(await api('schedule').then(r=>r.schedule));
     feedback('已取消，原绑定保持不变。');
   });
-  el('replace').onclick = ()=>{ if (confirm('确认重新绑定？新群验证成功前，推送仍发往原群。')) begin(); };
+  el('replace').onclick = ()=>{
+    if (!confirm('确认重新绑定？新群验证成功前保留原绑定。')) return;
+    if (!schedule.configured && schedule.systemConfigured) {
+      candidate='system';
+      schedule={...schedule,configured:true};
+    }
+    begin();
+  };
   el('unlink').onclick = ()=>run(async()=>{
     if (!confirm('解除本班 QQ 群绑定并关闭 QQ 推送？历史记录将保留。')) return;
     apply((await api('unlink',{confirm:true})).schedule);
@@ -189,5 +204,13 @@ function createGroupBinding({cq, apply}) {
     } catch { feedback('暂时无法更新推送状态，请稍后刷新。'); }
   }
   document.addEventListener('qq-delivery',()=>refresh());
-  return {render,open() { opened=true; invite(); refresh(true); }};
+  return {render,locked:()=>busy || !!job,
+    select(data,id) {
+      generation++;
+      profile=null;
+      candidate=id;
+      el('invite').hidden=true;
+      el('invite-help').textContent='用手机 QQ 在机器人资料页选择「添加到群聊」，再请群主开启机器人主动发言。';
+      render(id && (id!==data.botId || !data.configured)?{...data,configured:id!=='system'||data.systemConfigured,mode:id==='system'?data.mode:'websocket'}:data);
+    },open() { opened=true; invite(); refresh(true); }};
 }

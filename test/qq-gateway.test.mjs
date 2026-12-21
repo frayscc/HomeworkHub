@@ -126,18 +126,24 @@ test('cancellation, changing to webhook and shutdown release pending connections
   assert.equal(sockets[1].closed,1);
 });
 
-test('a stalled handshake or missing ACK stops the socket and reports the failure', async t => {
+test('a stalled handshake or missing ACK closes the old socket and retries with bounded backoff', async t => {
   const {bindings, sockets, start} = fixture(t);
   start();
   await settle();
   t.mock.timers.tick(25000);
   assert.equal(sockets[0].closed,1);
-  assert.match(bindings.get('a').error,/超时/);
-  start();
+  assert.equal(bindings.get('a').reconnecting,1);
+  t.mock.timers.tick(2000);
   await settle();
   sockets[1].ready();
   t.mock.timers.tick(45000);
   t.mock.timers.tick(45000);
   assert.equal(sockets[1].closed,1);
+  assert.equal(bindings.get('a').reconnecting,2);
+  for(const delay of [4000,8000]) {
+    t.mock.timers.tick(delay);
+    await settle();
+    sockets.at(-1).onclose();
+  }
   assert.match(bindings.get('a').error,/中断/);
 });
