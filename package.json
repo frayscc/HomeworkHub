@@ -24,13 +24,13 @@
     "@eslint/js": "^10.0.1",
     "eslint": "^10.17.0",
     "globals": "^17.15.0",
-    "playwright": "^1.63.0",
+    "playwright": "^1.66.1",
     "wrangler": "4.176.0"
   },
   "dependencies": {
     "@noble/hashes": "^2.5.1",
     "@tencent-connect/qqbot-connector": "1.2.0",
-    "better-sqlite3": "^12.10.0",
+    "better-sqlite3": "^12.11.1",
     "qrcode-generator": "2.0.4"
   },
   "license": "MIT"
