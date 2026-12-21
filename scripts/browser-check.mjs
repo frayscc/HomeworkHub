@@ -3,7 +3,7 @@
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import { createPrivateKey, randomBytes, sign } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -13,8 +13,9 @@ const dir = await mkdtemp(path.join(tmpdir(), 'hh-browser-'));
 const pass = randomBytes(16).toString('hex');
 const port = 20000 + Math.floor(Math.random()*20000);
 const baseURL = 'http://127.0.0.1:' + port;
-const proc = spawn(process.execPath, ['server.mjs'], {
-  env: { HOST:'127.0.0.1', PORT:String(port), DATA_DIR:dir, COOKIE_SECURE:'0', ADMIN_PASSWORD:pass, TZ:'Asia/Shanghai' },
+const qqSecret = randomBytes(16).toString('hex');
+const proc = spawn(process.execPath, ['--import','./scripts/mock-qq.mjs','server.mjs'], {
+  env: { QQ_BOT_APP_ID:'123456', QQ_BOT_APP_SECRET:qqSecret, HOST:'127.0.0.1', PORT:String(port), DATA_DIR:dir, COOKIE_SECURE:'0', ADMIN_PASSWORD:pass, TZ:'Asia/Shanghai' },
   stdio:['ignore','ignore','inherit']
 });
 let browser;
@@ -80,18 +81,17 @@ try {
   await teacher.click('.subject-pin-dialog [type=submit]');
   await teacher.waitForSelector('[aria-label="数学：重设 PIN"]');
   await teacher.click('#nav [data-p=push]');
+  await teacher.waitForSelector('#qq-invite');
   assert.equal(await teacher.inputValue('#qq-mode'),'websocket');
-  assert.ok(await teacher.isHidden('#qq-callback-help'));
+  assert.equal(await teacher.locator('#qq-bot').innerText(),'模拟机器人');
+  await teacher.setViewportSize({width:390,height:844});
+  await fits(teacher);
+  await teacher.click('#qq-mode-label summary');
   await teacher.selectOption('#qq-mode','webhook');
-  await teacher.waitForSelector('#qq-callback');
-  await teacher.fill('#qq-app-id','123456');
-  const qqSecret = randomBytes(16).toString('hex');
-  await teacher.fill('#qq-app-secret',qqSecret);
   await teacher.click('#qq-bind');
   await teacher.waitForSelector('#qq-command');
   const content = await teacher.inputValue('#qq-command');
-  const url = await teacher.inputValue('#qq-callback');
-  assert.equal(url,baseURL+'/api/qq/webhook');
+  const url = baseURL+'/api/qq/webhook';
   const raw = JSON.stringify({ op:0,t:'GROUP_AT_MESSAGE_CREATE',d:{ content,group_openid:'QQ_TEST_GROUP' } });
   const ts = String(Math.floor(Date.now()/1000));
   const signingKey = createPrivateKey({format:'der',type:'pkcs8',key:Buffer.concat([
@@ -101,10 +101,56 @@ try {
     'x-bot-appid':'123456','x-signature-timestamp':ts,
     'x-signature-ed25519':sign(null,Buffer.from(ts+raw),signingKey).toString('hex')}});
   assert.equal(hook.status,200);
+  await teacher.waitForSelector('#qq-bind:text("发送测试消息")');
+  assert.equal((await (await teacher.request.get('/api/qq/schedule')).json()).schedule.bound,false);
+  await teacher.click('#qq-bind');
+  await teacher.waitForSelector('#qq-pin');
+  await teacher.fill('#qq-pin',await readFile(path.join(dir,'test-receipt'),'utf8'));
+  await teacher.click('#qq-bind');
   await teacher.waitForSelector('#qq-bound:text("已绑定")');
-  assert.equal(await teacher.inputValue('#qq-group-openid'),'QQ_TEST_GROUP');
-  assert.equal(await teacher.inputValue('#qq-app-secret'),'');
-  console.log('Head teacher QQ group binding passed');
+  assert.equal(await teacher.innerText('#qq-group'),'模拟班级群');
+  await fits(teacher);
+  await teacher.click('#qq-test');
+  await teacher.waitForSelector('#qq-result:has-text("QQ 已返回")');
+  await teacher.click('#qq-unlink');
+  await teacher.waitForSelector('#qq-bound:text("等待入群")');
+  console.log('Head teacher QQ binding, test and unlink passed with simulated QQ');
+  await admin.click('#nav [data-p=classes]');
+  await admin.click('#qm-admin summary');
+  await admin.waitForSelector('#qm-enabled');
+  await admin.check('#qm-enabled');
+  await admin.fill('#qm-key','mock-qmsg-key');
+  await admin.fill('#qm-link','https://qun.qq.com/mock');
+  await admin.click('#qm-save');
+  await admin.waitForSelector('#qm-feedback:has-text("已保存")');
+  await teacher.selectOption('#qm-provider','qmsg');
+  await teacher.click('#qm-reload');
+  await teacher.fill('#qm-group','7654321');
+  await teacher.click('#qm-apply');
+  await teacher.waitForSelector('#qm-request:has-text("7654321")');
+  await fits(teacher);
+  await admin.click('#qm-refresh');
+  await admin.click('#qm-rows button:has-text("发送口令")');
+  await admin.waitForSelector('#qm-feedback:has-text("排队")');
+  await admin.setViewportSize({width:390,height:844});
+  await fits(admin);
+  await teacher.waitForSelector('#qm-pin',{timeout:14000});
+  await teacher.fill('#qm-pin',await readFile(path.join(dir,'qmsg-receipt'),'utf8'));
+  await teacher.click('#qm-confirm');
+  await teacher.waitForSelector('#qm-status:text("已绑定")');
+  await fits(teacher);
+  const qqPanel=teacher.locator('[data-channel="qq"]');
+  await qqPanel.locator('[data-push-content]').fill('练习 P82，第12题，F=ma');
+  await qqPanel.locator('[data-push-action="notice"]').click();
+  await teacher.waitForSelector('#preview-meta:has-text("连续数字")');
+  await teacher.click('#preview-confirm');
+  await teacher.waitForSelector('#preview-result:has-text("排队")');
+  await teacher.click('#preview-dialog [data-dismiss]');
+  await teacher.waitForSelector('#qm-last:has-text("发送成功")',{timeout:16000});
+  await teacher.click('#qm-unlink');
+  await teacher.waitForSelector('#qq-bound:text("等待入群")');
+  await admin.setViewportSize({width:1440,height:900});
+  console.log('Qmsg mock approval and group verification passed');
   await teacher.context().close();
   console.log('Head teacher PIN settings passed');
   const page = await session('entry',entryPass,1366,768);

@@ -23,7 +23,7 @@ async function startServer() {
   dataDir = await mkdtemp(path.join(tmpdir(), 'hw-test-'));
   const port = 4100 + Math.floor(Math.random() * 800);
   base = `http://127.0.0.1:${port}`;
-  const settings = { ADMIN_PASSWORD, SUPER_ADMIN_PIN: '67329104', CLASSROOM_MAINTENANCE_KEY: 'maintenance-secret' };
+  const settings = { ADMIN_PASSWORD, QQ_BOT_APP_ID:'123456', QQ_BOT_APP_SECRET:'test-secret', SUPER_ADMIN_PIN: '67329104', CLASSROOM_MAINTENANCE_KEY: 'maintenance-secret' };
   const args = worker ? [
     'node_modules/wrangler/wrangler-dist/cli.js', 'dev', '--local', '--test-scheduled', '--upstream-protocol', 'http',
     // Wrangler rewrites Origin when it matches its local proxy host.
@@ -502,15 +502,20 @@ test('push settings persist per class, omit credentials, and enforce the channel
   const { class: cls } = await classRes.json();
   await api('/api/users', { method: 'POST', cookie: admin.cookie, body: { role: 'teacher', classId: cls.id, username: 'push_head', password: 'push-head-pass', mustChangePassword: false } });
   const { cookie } = await login('push_head', 'push-head-pass');
-  const settings = { active: false, enabled: true, time: '17:30', groupOpenid: 'GROUP_OPENID_1234', appId: '123456', appSecret: 'test-secret' };
+  const settings = { active: false, enabled: true, time: '17:30' };
+  assert.equal((await api('/api/qq/schedule?class=default',{method:'PUT',cookie,body:settings})).status,403);
+  for (const key of ['groupOpenid','appId','appSecret']) {
+    assert.equal((await api('/api/qq/schedule',{method:'PUT',cookie,body:{[key]:'override'}})).status,400);
+  }
   const saved = await api('/api/qq/schedule', { method: 'PUT', cookie, body: settings });
   assert.equal(saved.status, 200);
   for (const response of [saved, await api('/api/qq/schedule', { cookie })]) {
     const { schedule } = await response.json();
-    assert.equal(schedule.groupOpenid, settings.groupOpenid);
-    assert.equal(schedule.appId, settings.appId);
-    assert.equal(schedule.hasAppSecret, true);
-    assert.equal(Object.hasOwn(schedule, 'appSecret'), false);
+    assert.equal(schedule.configured,true);
+    assert.equal(schedule.bound,false);
+    assert.equal(schedule.active,false);
+    assert.equal(schedule.time,'17:30');
+    assert.doesNotMatch(JSON.stringify(schedule),/appId|appSecret|groupOpenid|test-secret/);
   }
   assert.equal((await api('/api/qq/send-text', { method: 'POST', cookie, body: { content: '测试' } })).status, 409);
   const wecom = await api('/api/wecom/schedule', {
@@ -520,6 +525,35 @@ test('push settings persist per class, omit credentials, and enforce the channel
   const { schedule } = await wecom.json();
   assert.equal(schedule.hasWebhook, true);
   assert.equal(Object.hasOwn(schedule, 'webhook'), false);
+});
+
+test('Qmsg settings are write-only and class applications are isolated', async () => {
+  const admin=await login('admin',ADMIN_PASSWORD);
+  const head=await login('push_head','push-head-pass');
+  const entry=await login('classroom1','pass1234');
+  const post=(who,path,body)=>api('/api/qmsg/'+path,{method:'POST',cookie:who.cookie,body});
+  const key='test-qmsg-key';
+  assert.equal((await post(admin,'settings',{key,enabled:true,link:'https://qun.qq.com/example'})).status,200);
+  assert.doesNotMatch(JSON.stringify(await (await api('/api/qmsg/admin',{cookie:admin.cookie})).json()),/test-qmsg-key/);
+  for(const who of [head,entry]) {
+    assert.equal((await api('/api/qmsg/admin',{cookie:who.cookie})).status,403);
+    for(const action of ['settings','verify','admin-test'])
+      assert.equal((await post(who,action,{})).status,403);
+  }
+  const body={group:'7654321',confirm:true};
+  for(const path of ['apply','cancel','confirm','test','unlink']){
+    assert.equal((await post(entry,path,body)).status,403);
+    assert.equal((await post(head,path+'?class=default',body)).status,403);
+    assert.equal((await post(head,path,{...body,classId:'default'})).status,403);
+  }
+  assert.equal((await post(head,'apply',{...body,group:'abc'})).status,409);
+  assert.equal((await post(head,'apply',body)).status,200);
+  const {schedule}=await (await api('/api/qq/schedule',{cookie:head.cookie})).json();
+  assert.doesNotMatch(JSON.stringify(schedule),/test-qmsg-key/);
+  const requestId=schedule.qmsg.request.requestId;
+  assert.equal((await post(head,'confirm',{requestId,pin:'ABCDEFGH'})).status,409);
+  assert.equal((await post(head,'cancel',{requestId})).status,200);
+  assert.equal((await post(admin,'settings',{enabled:false})).status,200);
 });
 
 test('QQ binding requires a teacher, a live code and a signed group mention', async () => {
@@ -555,14 +589,24 @@ test('QQ binding requires a teacher, a live code and a signed group mention', as
   await callback({...event,t:'GROUP_MESSAGE_CREATE'});
   await callback(event,{'x-bot-appid':'654321'});
   assert.equal((await callback(event,{'x-signature-ed25519':'00'.repeat(64)})).status,403);
-  assert.equal((await status()).bound,false);
+  assert.equal((await status()).stage,'waiting');
   assert.equal((await callback(event)).status,200);
   await callback({...event,d:{...event.d,group_openid:'ANOTHER_GROUP'}});
   const result = await status();
-  assert.ok(result.bound);
-  assert.equal(result.schedule.groupOpenid,event.d.group_openid);
-  assert.equal(result.schedule.active,false);
-  assert.equal(result.schedule.time,'17:30');
+  assert.equal(result.stage,'identified');
+  const otherSession = await login('push_head','push-head-pass');
+  assert.equal((await api(path+'?id='+attempt.id, {cookie:otherSession.cookie})).status,410);
+  assert.equal((await api(path+'?id='+attempt.id, {method:'POST',cookie,body:{action:'confirm',pin:'123456'}})).status,409);
+  const schedule = (await (await api('/api/qq/schedule',{cookie})).json()).schedule;
+  assert.equal(schedule.bound,false);
+  assert.equal(schedule.time,'17:30');
+  assert.equal((await api('/api/qq/unlink',{cookie,method:'POST',body:{}})).status,400);
+  assert.equal((await api('/api/qq/binding',{cookie,method:'POST',body:{appId:'bad'}})).status,400);
+  const help = await api('/api/qq/assistance',{cookie,method:'POST',body:{}});
+  assert.equal((await help.json()).schedule.help,true);
+  const admin = await login('admin',ADMIN_PASSWORD);
+  const dashboard = await (await api('/api/dashboard',{cookie:admin.cookie})).json();
+  assert.ok(dashboard.classes.some(c=>c.slug==='push-scope-test' && c.needsRobotHelp));
   assert.ok(!JSON.stringify(result).includes('test-secret'));
 });
 

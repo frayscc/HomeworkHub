@@ -1,4 +1,35 @@
 /* Management workspace */
+.console [data-channel="qq"] .topline { margin-bottom:0; }
+#qq-binding[hidden], #qm-guide[hidden], #qm-guide [hidden], #qm-status[hidden], #qq-bound[hidden], .qm-admin [hidden] {display:none!important}
+.qm-admin {margin-bottom:18px; overflow-wrap:anywhere}
+.qm-admin summary {cursor:pointer; padding:10px 0; font-weight:600}
+.qm-admin .tag {margin-left:8px}
+.qm-row {display:flex; align-items:center; flex-wrap:wrap; gap:10px; padding:12px 0; border-top:1px solid var(--line)}
+.qm-row span {flex:1 1 180px}
+#qm-log {max-height:250px; overflow:auto}
+#qm-guide p {margin:0; overflow-wrap:anywhere}
+#qm-guide .field-row {flex-wrap:wrap}
+#qm-guide button,.qm-admin button {min-height:44px}
+#qm-pin {text-transform:uppercase; letter-spacing:.12em; margin-bottom:10px}
+#qm-guide .link,.qm-admin .link {text-decoration:underline}
+#qq-binding [hidden] { display:none !important; }
+#qq-binding { display:grid; gap:10px; min-width:0; overflow-wrap:anywhere; }
+#qq-binding :is(button,select,.text-input) { min-height:44px; }
+#qq-binding .field-row { flex-wrap:wrap; }
+#qq-binding p { margin:0; }
+#qq-binding p:empty { display:none; }
+#qq-binding summary { cursor:pointer; padding:10px 0; font-size:14px; color:var(--accent-deep); }
+#qq-steps { list-style:none; padding:0; margin:6px 0 12px; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:5px; }
+#qq-steps li { border-top:3px solid var(--line); padding-top:7px; font-size:13px; text-align:center; color:var(--ink-soft); }
+#qq-steps :is(.done,[aria-current]) { border-color:var(--accent); color:var(--accent-deep); }
+#qq-steps [aria-current] { font-weight:700; }
+.qq-box { background:var(--panel-2); border:1px solid var(--line); border-radius:12px; padding:16px; display:grid; gap:12px; }
+#qq-command { flex:1 1 170px; font-variant-numeric:tabular-nums; }
+#qq-result { color:var(--accent-deep); }
+#qq-invite { text-decoration:underline; padding:7px 0; }
+#qq-unlink { color:var(--danger); }
+#qq-group { font-weight:650; }
+#qq-help .hint { padding-bottom:10px; }
 .console {
   --accent:#29634f; --accent-deep:#1d5746; --accent-on:white; --accent-soft:#e4f1eb;
   --bg:#f5f7f6; --ink:#1e312c; --ink-soft:#586e68; --ink-faint:#697d76;

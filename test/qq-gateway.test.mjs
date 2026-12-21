@@ -33,16 +33,28 @@ function fixture(t) {
   const store = {
     getClass: () => ({archived:false}),
     getQqSchedule: id => saved.get(id) || {appId:'123456',appSecret:'test-secret',active:false,time:'17:30'},
-    setQqSchedule: (id, schedule) => saved.set(id,schedule)
+    listClasses: () => [...saved].map(([id,qq])=>({id,qq})),
+    saveQqBinding: (id,schedule) => saved.set(id,schedule)
   };
-  const bindings = createQqBindings(store, classId => ({classId,role:'teacher'}), () => {}, subscribe);
+  const messages=[];
+  const bindings = createQqBindings(store, classId => ({classId,role:'teacher'}), () => {}, subscribe,{
+    checkPermission: async()=>({permission:'allowed',role:'owner'}),
+    deliver:async(_settings,content)=>{messages.push(content);return {ok:true};}
+  });
+  async function confirm(id) {
+    const attempt=bindings.get(id);
+    assert.ok(await bindings.check(attempt));
+    assert.ok(await bindings.test(attempt));
+    const pin=messages.at(-1).match(/验证码：(\d{6})/)[1];
+    assert.equal(bindings.confirm(attempt,pin),null);
+  }
   const start = (classId = 'a', body = {}) => bindings.start({classId}, classId, body);
   t.after(() => bindings.clear());
-  return { bindings, sockets, saved, requests, start };
+  return { bindings, sockets, saved, requests, start, confirm };
 }
 
 test('WebSocket starts on demand, waits for READY, heartbeats and closes after the last class binds', async t => {
-  const {bindings, sockets, saved, requests, start} = fixture(t);
+  const {bindings, sockets, saved, requests, start, confirm} = fixture(t);
   assert.equal(requests.length,0);
   const a = start(), b = start('b');
   assert.equal(a.mode,'websocket');
@@ -61,12 +73,15 @@ test('WebSocket starts on demand, waits for READY, heartbeats and closes after t
   assert.deepEqual(ws.sent[1],{op:1,d:2});
   ws.emit({op:11});
   ws.mention(a.code);
+  assert.equal(saved.size,0);
+  await confirm('a');
   assert.equal(saved.get('a').groupOpenid,'GROUP_123456');
   assert.equal(saved.get('a').active,false);
   assert.equal(ws.closed,0);
   ws.mention(a.code,'OTHER_GROUP');
   assert.equal(saved.size,1);
   ws.mention(b.code,'OTHER_GROUP');
+  await confirm('b');
   assert.equal(saved.get('b').groupOpenid,'OTHER_GROUP');
   assert.equal(ws.closed,1);
   t.mock.timers.tick(90000);

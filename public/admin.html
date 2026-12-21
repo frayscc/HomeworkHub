@@ -7,6 +7,8 @@
   <link rel="preload" href="/fonts/LXGWWenKai-UI.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css?v=__APP_VERSION__">
   <link rel="stylesheet" href="/admin.css?v=__APP_VERSION__">
+  <script src="/qmsg.js?v=__APP_VERSION__"></script>
+  <script src="/group-binding.js?v=__APP_VERSION__"></script>
   <script src="/editor-sync.js?v=__APP_VERSION__"></script>
   <script src="/board-tools.js?v=__APP_VERSION__"></script>
   <script>(function () { var t = localStorage.getItem("hh-theme"); if (t) document.documentElement.dataset.theme = t; })();</script>
@@ -101,7 +103,7 @@
         <div class="panel table-panel">
           <div class="table-tools"><h3>发送明细</h3><div class="field-row">
           <select id="delivery-channel" class="text-input" aria-label="渠道"><option value="">全部渠道</option><option value="wecom">企业微信</option><option value="qq">QQ 群</option></select>
-          <select id="delivery-result" class="text-input" aria-label="结果"><option value="">全部结果</option><option value="ok">成功</option><option value="partial">部分成功</option><option value="fail">失败</option><option value="skip">已跳过</option></select>
+          <select id="delivery-result" class="text-input" aria-label="结果"><option value="">全部结果</option><option value="ok">成功</option><option value="pending">处理中</option><option value="partial">部分成功</option><option value="fail">失败</option><option value="skip">已跳过</option></select>
           </div></div><div id="delivery-list"></div>
         </div>
       </section>
@@ -183,34 +185,72 @@
             <p class="hint" data-push-config></p>
           </div>
           <div class="panel stack" data-channel="qq">
-            <h3>QQ 开放平台机器人</h3>
-            <label>AppID<input id="qq-app-id" class="text-input" inputmode="numeric" autocomplete="off"></label>
-            <label>AppSecret<input id="qq-app-secret" class="text-input" type="password" autocomplete="new-password"></label>
-            <p class="hint" data-push-config></p>
-            <label>绑定方式
-              <select id="qq-mode" class="text-input">
-                <option value="websocket" selected>WebSocket（推荐，适合局域网）</option>
-                <option value="webhook">Webhook（需要公网 HTTPS 回调）</option>
-              </select>
-            </label>
-            <p class="hint" id="qq-mode-help">请在 QQ 开放平台选择 WebSocket。服务器只在绑定期间连接 QQ，成功、取消或超时后自动断开。</p>
-            <div class="divider">
-              <div class="field-row">
-                <button type="button" class="btn" id="qq-bind">自动绑定 QQ 群</button>
-                <span id="qq-bound" class="hint"></span>
+            <div class="topline"><h3>QQ 群推送</h3><span class="tag" id="qm-status" hidden></span><span class="tag" id="qq-bound">读取中</span></div>
+            <label>推送方式<select class="text-input" id="qm-provider"><option value="qq_official">QQ 官方机器人</option><option value="qmsg">Qmsg酱公共机器人</option></select></label>
+            <div id="qm-guide" class="qq-box" hidden>
+              <strong id="qm-target"></strong>
+              <p class="hint" id="qm-last"></p>
+              <div id="qm-existing" class="field-row">
+                <button class="btn" id="qm-test">测试发送</button><button class="btn" id="qm-change">更换群</button><button class="btn" id="qm-unlink">解除绑定</button>
               </div>
-              <p id="qq-bind-status" class="hint" role="status">生成绑定码后，在目标群里 @机器人 并发送绑定指令。</p>
-              <div class="field-row hidden" id="qq-instruction">
-                <input class="text-input" aria-label="绑定指令" id="qq-command" readonly>
-                <button type="button" class="btn sm" id="qq-copy">复制指令</button>
+              <div class="stack" id="qm-apply-box">
+                <a class="link" id="qm-invite" target="_blank" rel="noopener noreferrer">用手机 QQ 邀请机器人入群 ↗</a>
+                <p class="hint">先邀请机器人到班级群。提交群号后，学校管理员会在平台绑定群并发送验证口令。</p>
+                <label>班级 QQ 群号<input class="text-input" id="qm-group" inputmode="numeric" maxlength="12"></label>
+                <button id="qm-apply" class="btn primary">提交绑定申请</button>
               </div>
-              <details id="qq-callback-help" hidden>
-                <summary>首次使用 · 配置 QQ 回调地址</summary>
-                <p class="hint">先生成绑定码，再到 QQ 开放平台为机器人配置以下公网 HTTPS 回调地址，订阅「群 @机器人」事件。多个班共用同一机器人时只需配置一次。已有其他回调时请先确认能否更换。</p>
-                <input id="qq-callback" class="text-input" aria-label="QQ 回调地址" readonly>
+              <div class="stack" id="qm-progress" hidden>
+                <p id="qm-request"></p>
+                <div id="qm-challenge" hidden>
+                  <label>群内口令<input id="qm-pin" class="text-input" placeholder="八位英文字母" maxlength="8" autocomplete="off"></label>
+                  <button class="btn primary" id="qm-confirm">验证并启用定时推送</button>
+                </div>
+                <button class="btn" id="qm-cancel">取消申请</button>
+              </div>
+              <p id="qm-notice" role="status" class="hint"></p>
+              <button class="link" id="qm-reload">刷新状态</button>
+            </div>
+            <div id="qq-binding">
+              <p id="qq-group"></p>
+              <p class="hint" id="qq-last"></p>
+              <div id="qq-guide">
+                <ol id="qq-steps" aria-label="绑定进度">
+                  <li>邀请入群</li><li>群内验证</li><li>检查权限</li><li>测试发送</li><li>完成绑定</li>
+                </ol>
+                <div class="qq-box">
+                  <strong id="qq-bot"></strong>
+                  <a id="qq-invite" class="link" target="_blank" rel="noopener noreferrer" hidden>在手机 QQ 打开机器人资料 ↗</a>
+                  <p class="hint" id="qq-invite-help">把机器人邀请到班级群，再请群主在手机 QQ 群成员列表中点开机器人，允许群主动消息。</p>
+                  <details id="qq-mode-label">
+                    <summary>高级选项</summary>
+                    <label>接入方式（请按管理员指引选择）<select id="qq-mode" class="text-input"></select></label>
+                  </details>
+                  <div class="field-row" id="qq-instruction" hidden>
+                    <input class="text-input" aria-label="绑定口令" id="qq-command" readonly>
+                    <button type="button" class="btn" id="qq-copy">复制口令</button>
+                  </div>
+                  <label hidden id="qq-pin-label">群内测试消息的验证码
+                    <input id="qq-pin" class="text-input" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="6 位数字">
+                  </label>
+                  <p id="qq-bind-status" role="status" class="hint"></p>
+                  <div class="field-row">
+                    <button type="button" id="qq-bind" class="btn primary">已邀请，生成口令</button>
+                    <button type="button" class="btn" id="qq-cancel" hidden>取消</button>
+                  </div>
+                </div>
+              </div>
+              <div class="field-row" id="qq-existing" hidden>
+                <button type="button" class="btn" id="qq-test">测试发送</button>
+                <button type="button" class="btn" id="qq-replace">重新绑定</button>
+                <button type="button" class="btn" id="qq-unlink">解除绑定</button>
+              </div>
+              <p id="qq-result" role="status" class="hint"></p>
+              <details id="qq-help">
+                <summary>无法邀请或收不到消息？</summary>
+                <p class="hint">个人认证机器人暂不支持公开使用。若 QQ 限制邀请，请联系本站管理员核对服务范围，协助入群。不要在群里发送密钥。</p>
+                <button type="button" class="btn" id="qq-assist">请求管理员协助</button>
               </details>
             </div>
-            <label>群 OpenID（自动填入或手动填写）<input id="qq-group-openid" class="text-input" autocomplete="off" placeholder="绑定成功后自动填入"></label>
           </div>
         </div>
         <template id="push-actions">
@@ -235,6 +275,27 @@
           <div><h2>班级管理</h2><div class="sub">进入班级后可管理班主任和录入账号</div></div>
           <div class="grp"><span class="pill" id="class-count">共 0 个班级</span></div>
         </div>
+        <details class="panel qm-admin" data-admin="1" id="qm-admin">
+          <summary>Qmsg酱公共机器人 <span id="qm-count" class="tag">全校推送</span></summary>
+          <div class="stack">
+            <p class="hint">用学校账号登录 <a class="link" href="https://qmsg.zendee.cn/user" target="_blank" rel="noreferrer">Qmsg酱控制台 ↗</a>，按提示绑定机器人。收到申请后，复制群号到控制台添加并绑定，再回来发送验证口令。</p>
+            <details id="qm-settings"><summary>服务设置与测试</summary>
+              <div class="stack">
+                <label class="check-row"><input type="checkbox" id="qm-enabled"> 启用全校 Qmsg酱服务</label>
+                <label>API Key<input id="qm-key" class="text-input" type="password" autocomplete="new-password"></label>
+                <label>机器人邀请链接<input id="qm-link" class="text-input" type="url" placeholder="https://qun.qq.com/…"></label>
+                <button id="qm-save" class="btn primary">保存服务设置</button>
+                <label>已在平台绑定的测试群号<input class="text-input" inputmode="numeric" id="qm-test-group"></label>
+                <button class="btn" id="qm-admin-test">向测试群发送消息</button>
+              </div>
+            </details>
+            <div class="topline"><h3>班级申请与状态</h3><button class="btn sm" id="qm-refresh">刷新</button></div>
+            <p role="status" class="hint" id="qm-feedback"></p>
+            <button class="btn" id="qm-batch" hidden>向选中的已处理群发送口令</button>
+            <div id="qm-rows"></div>
+            <h3>近期推送与失败记录</h3><div id="qm-log" class="hint"></div>
+          </div>
+        </details>
         <div class="col-2">
           <form class="panel stack" id="class-form" data-admin="1">
             <h3 id="class-form-title">新建班级</h3>
@@ -510,6 +571,8 @@
       if (key === "audit") loadAudit();
       if (key === "entry") entryList.querySelectorAll("textarea").forEach(autosize);
       if (key === "subjects") updateSubjectStats();
+      if (key === "push") { if (!qm.showing()) groupBinding.open(); else qm.refresh(); }
+      if (key === "classes" && isAdmin()) qm.admin();
       workspace.load(key);
       window.scrollTo(0, 0);
     }
@@ -1227,93 +1290,8 @@
     };
 
     // ---- push ----
-    const bindButton = document.getElementById("qq-bind");
-    const bindPanel = bindButton.closest("[data-channel]");
-    const bindStatus = document.getElementById("qq-bind-status");
-    const command = document.getElementById("qq-command");
-    const bindMode = document.getElementById("qq-mode");
-    const callbackHelp = document.getElementById("qq-callback-help");
-    bindMode.onchange = () => {
-      const webhook = bindMode.value === "webhook";
-      callbackHelp.hidden = !webhook;
-      callbackHelp.open = webhook;
-      document.getElementById("qq-mode-help").hidden = webhook;
-      bindStatus.textContent = "生成绑定码后，在目标群里 @机器人 并发送绑定指令。";
-    };
-    const callback = document.getElementById("qq-callback");
-    callback.value = location.origin + "/api/qq/webhook";
-    callback.onclick = () => callback.select();
-    document.getElementById("qq-copy").onclick = async event => {
-      const button = event.currentTarget;
-      try {
-        await navigator.clipboard.writeText(command.value);
-        button.textContent = "已复制";
-      } catch { command.select(); button.textContent = "请手动复制"; }
-    };
-    let binding;
-    function finishBinding(message, schedule) {
-      clearTimeout(binding?.timer);
-      binding = null;
-      bindMode.disabled = false;
-      bindButton.textContent = "自动绑定 QQ 群";
-      bindStatus.textContent = message;
-      command.value = "";
-      document.getElementById("qq-instruction").classList.add("hidden");
-      bindPanel.querySelectorAll("#qq-app-id,#qq-app-secret,#qq-group-openid,[data-push-action]").forEach(el => el.disabled = false);
-      if (schedule) {
-        document.getElementById("qq-group-openid").value = schedule.groupOpenid;
-        document.getElementById("qq-app-secret").value = "";
-        document.getElementById("qq-bound").textContent = "已绑定";
-        bindPanel.querySelector("[data-push-config]").textContent = schedule.hasAppSecret ? "已保存 AppSecret，留空保留。" : "正在使用服务器的机器人凭据。";
-      }
-    }
-    async function checkBinding(job, cancel = false) {
-      clearTimeout(job.timer);
-      const seq = ++job.seq;
-      try {
-        const res = await fetch(job.url, { method: cancel ? "DELETE" : "GET", signal: AbortSignal.timeout(8000) });
-        const data = await res.json();
-        if (binding !== job || job.seq !== seq) return;
-        if (!res.ok) return finishBinding(data.error || "绑定已失效，请重新生成。");
-        if (data.cancelled) return finishBinding("已取消绑定，原配置未变。");
-        if (data.bound) return finishBinding("已绑定并保存 QQ 群。推送开关和时间保持不变。", data.schedule);
-        if (data.ready) {
-          command.value = "绑定 " + job.code;
-          document.getElementById("qq-instruction").classList.remove("hidden");
-          bindStatus.textContent = "请在目标群里 @机器人，再粘贴下方指令。绑定码仅可使用一次，" + job.until + " 前有效。";
-        } else {
-          bindStatus.textContent = "正在连接 QQ 网关，连接成功后将显示绑定指令…";
-        }
-      } catch {
-        if (binding !== job || job.seq !== seq) return;
-        bindStatus.textContent = "暂时无法确认绑定状态，正在重试…";
-      }
-      job.timer = setTimeout(() => checkBinding(job), 2500);
-    }
-    bindButton.onclick = async () => {
-      if (binding) return checkBinding(binding, true);
-      if (document.getElementById("qq-group-openid").value &&
-          !confirm("绑定成功后将替换本班原有的 QQ 群，后续推送将发到新群。继续吗？")) return;
-      const appId = document.getElementById("qq-app-id").value.trim();
-      const appSecret = document.getElementById("qq-app-secret").value.trim();
-      const url = "/api/qq/binding?" + cq();
-      bindMode.disabled = true;
-      bindButton.disabled = true;
-      bindPanel.querySelectorAll("#qq-app-id,#qq-app-secret,#qq-group-openid,[data-push-action]").forEach(el => el.disabled = true);
-      try {
-        const res = await fetch(url, { method:"POST", headers:{"content-type":"application/json"},
-          body: JSON.stringify({ appId, appSecret: appSecret || undefined, mode: bindMode.value }), signal: AbortSignal.timeout(10000) });
-        const data = await res.json();
-        if (!res.ok) return finishBinding(data.error || "无法生成绑定码。");
-        binding = { url:url+"&id="+data.id, seq:0, code:data.code,
-          until:new Date(data.expiresAt).toLocaleTimeString("zh-CN", {hour12:false}) };
-        bindButton.textContent = "取消绑定";
-        document.getElementById("qq-copy").textContent = "复制指令";
-        bindStatus.textContent = "正在准备绑定指令…";
-        checkBinding(binding);
-      } catch { finishBinding("无法生成绑定码，请检查网络后重试。"); }
-      finally { bindButton.disabled = false; }
-    };
+    const groupBinding = createGroupBinding({cq, apply:schedule => setPushPanel(document.querySelector('[data-channel="qq"]'),schedule)});
+    const qm = createQmsgGuide({cq,groupBinding,apply:s=>setPushPanel(document.querySelector('[data-channel="qq"]'),s)});
     const pushPanels = [...document.querySelectorAll("[data-channel]")];
     for (const panel of pushPanels) {
       panel.append(document.getElementById("push-actions").content.cloneNode(true));
@@ -1327,12 +1305,7 @@
       get("[data-push-enabled]").checked = schedule.enabled;
       get("[data-push-time]").value = schedule.time;
       if (panel.dataset.channel === "qq") {
-        get("#qq-app-id").value = schedule.appId || "";
-        get("#qq-app-secret").value = "";
-        get("#qq-group-openid").value = schedule.groupOpenid || "";
-        get("#qq-bound").textContent = schedule.groupOpenid ? "已绑定" : "未绑定";
-        get("[data-push-config]").textContent = schedule.hasAppSecret ? "已保存 AppSecret，留空保留。" :
-          schedule.appConfigured ? "正在使用服务器的旧版机器人凭据。" : "请填写 QQ 机器人的配置。";
+        qm.render(schedule);
       } else {
         get("#wecom-webhook").value = "";
         get("[data-push-config]").textContent = schedule.hasWebhook ? "已保存 Webhook，留空保留。" : "请填写企业微信 Webhook。";
@@ -1354,8 +1327,8 @@
           const data = await res.json();
           if (state.classId !== classId) return;
           if (!res.ok) throw new Error(data.error || res.status);
-          setPushPanel(panel, data.schedule);
           controls.forEach(control => { control.disabled = false; });
+          setPushPanel(panel, data.schedule);
         } catch {
           if (state.classId === classId) result.textContent = "读取推送配置失败。";
         }
@@ -1378,13 +1351,7 @@
         body.active = get("[data-push-active]").checked;
         body.enabled = get("[data-push-enabled]").checked;
         body.time = get("[data-push-time]").value;
-        if (channel === "qq") {
-          body.appId = get("#qq-app-id").value.trim();
-          body.groupOpenid = get("#qq-group-openid").value.trim();
-          const secret = get("#qq-app-secret").value.trim();
-          if (secret) body.appSecret = secret;
-          if (!body.appId) body.appSecret = "";
-        } else {
+        if (channel === "wecom") {
           const webhook = get("#wecom-webhook").value.trim();
           if (webhook) body.webhook = webhook;
         }
@@ -1556,7 +1523,10 @@
       "user.create": "创建账号", "user.update": "修改账号资料", "user.upsert": "创建或更新账号", "user.delete": "删除账号", "password.change": "修改本人密码",
       "password.reset": "重置账号密码", "wecom.send": "推送企业微信", "wecom.send_scheduled": "定时推送企业微信",
       "wecom.schedule": "修改企业微信推送计划", "qq.send": "推送 QQ 群", "qq.send_scheduled": "定时推送 QQ 群",
-      "qq.schedule": "修改 QQ 推送计划", "qq.bind_start": "发起 QQ 群绑定", "qq.bind": "绑定 QQ 群"
+      "qmsg.apply":"申请绑定公共机器人", "qmsg.cancel":"取消公共机器人申请", "qmsg.verify":"发送公共机器人验证口令",
+      "qmsg.confirm":"验证并绑定公共机器人", "qmsg.rebind":"更换公共机器人群", "qmsg.unlink":"解除公共机器人绑定", "qmsg.settings":"修改公共机器人设置", "qmsg.test":"测试公共机器人",
+      "qq.schedule": "修改 QQ 推送计划", "qq.bind_start": "发起 QQ 群绑定", "qq.bind": "绑定 QQ 群", "qq.rebind":"换绑 QQ 群", "qq.unlink":"解绑 QQ 群", "qq.help":"申请 QQ 绑定协助",
+      "qq.bind_cancel":"取消 QQ 群绑定", "qq.identified":"验证群口令", "qq.test":"测试 QQ 推送", "qq.bind_test":"发送群验证码", "qq.verify_failed":"群验证码核对失败", "qq.state":"QQ 群权限或成员状态变更"
     };
     let auditRequest = 0;
     let auditRows = [];
@@ -1567,7 +1537,7 @@
       const query = auditSearch.value.trim().toLowerCase();
       const names = new Map(state.classes.map(c => [c.id, c.name]));
       auditList.innerHTML = auditRows.map(row => {
-        const action = AUDIT_LABELS[row.action] || row.action;
+        const action = (AUDIT_LABELS[row.action] || row.action)+(row.action.startsWith("qmsg.") && row.details?.ok===false && !row.details?.pending?"（失败）":"");
         const time = new Date(row.createdAt).toLocaleString("zh-CN", { hour12:false, timeZone:state.timezone });
         const details = [row.actor || "系统", row.ip, names.get(row.classId) || row.classId, row.target].filter(Boolean).join(" · ");
         if (!(action+" "+details+" "+time).toLowerCase().includes(query)) return "";

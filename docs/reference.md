@@ -20,8 +20,9 @@
 | `CLASSROOM_MAINTENANCE_KEY` | （空） | 教室固定终端维护密钥，至少 8 个字符；为空时只能由管理员后台维护录入账号 |
 | `SUPER_ADMIN_PIN` | （空） | 可跨班解锁的全局 PIN，8–12 位数字 |
 | `SCHEDULE_GRACE_MINUTES` | `180` | 定时推送错过计划时间后的补发宽限分钟数（0–1440） |
-| `QQ_BOT_APP_ID` | （空） | QQ 开放平台机器人的旧版回退 AppID |
-| `QQ_BOT_APP_SECRET` | （空） | QQ 开放平台机器人的旧版回退 AppSecret |
+| `QQ_BOT_APP_ID` | （空） | 学校共享机器人 AppID（已有班级专属凭据优先） |
+| `QQ_BOT_APP_SECRET` | （空） | 学校共享机器人密钥，仅服务端使用 |
+| `QQ_BOT_MODE` | `websocket` | 默认接入方式，可选 `webhook` |
 
 ## API 概览
 
@@ -55,9 +56,22 @@
 | POST | `/api/wecom/send-text` | admin / 教师 | 发送企业微信文字作业或临时通知 |
 | GET/PUT | `/api/wecom/schedule` | 班主任 | 定时推送配置 |
 | POST | `/api/qq/send-text` | admin / 教师 | 发送 QQ 群文字作业或临时通知 |
-| GET/PUT | `/api/qq/schedule` | 班主任 | QQ 凭据、群 OpenID 与推送配置 |
-| POST/GET/DELETE | `/api/qq/binding` | 班主任 | POST 的 `mode` 默认为 `websocket`，可选 `webhook`。查询与取消时传入 `id`，等 `ready` 为真后发送绑定指令，`bound` 为真表示已保存 |
-| POST | `/api/qq/webhook` | QQ 开放平台 | 处理回调地址验证，仅签名有效且绑定码匹配的群 @ 消息可写入绑定 |
+| GET/PUT | `/api/qq/schedule` | 班主任 | 查询本班绑定状态和渠道能力，只允许保存开关和时间 |
+| GET | `/api/qq/invitation` | 班主任 | 获取官方机器人名称与分享链接 |
+| POST/GET/DELETE | `/api/qq/binding` | 班主任 | POST 创建，换绑须传 `replace:true`。携带 `?id=` 查询或取消会话；POST 携带同一 id 和 `action` 依次执行 check、test、confirm，最后一步传群内验证码 pin |
+| POST | `/api/qq/test`、`/api/qq/unlink` | 班主任 | 测试现有群和解绑都须传 `confirm:true` |
+| POST | `/api/qq/refresh`、`/api/qq/assistance` | 班主任 | 检查现有关联、申请管理员协助 |
+| POST | `/api/qq/webhook` | QQ 开放平台 | 验签后识别候选群或更新退群和权限状态 |
+
+服务商通过 `lib/app.mjs` 的 providers 注册，保留历史渠道名 qq，对应 `qq_official`。统一实现 settings、describe、save、send、listScheduled、markSent，按能力声明邀请、权限、绑定、解绑、回执。班级状态保存在 schema_meta 的 push 命名空间。QQ 的成功推送记录代表接口返回消息 ID，不代表已读。只有绑定时额外使用群内验证码核对。
+
+### Qmsg酱 3.0
+
+同一班的 `qq` 计划只选择一个实现，默认 `qq_official`，群内口令核验后切换到 `qmsg`。官方机器人关联保留。企业微信独立。管理端 GET `/api/qmsg/admin` 汇总学校状态，POST `settings`、`admin-test`、`verify` 分别配置、测试、发送验证口令。班主任 POST `/api/qmsg/` 下的 `apply`、`cancel`、`confirm`、`test`、`unlink` 仅作用于本班。普通发送和定时计划仍走原 QQ 接口。HTTP 202 表示进入队列，最终结果见推送记录。
+
+SQLite 自动增加 `qmsg_accounts` 和 `qmsg_outbox`。前者按账号保存密钥、服务开关、邀请链接和限流计数，本期仅使用 school。后者按审计记录 ID 保存未完成的任务，发送前先提交状态，超时或进程异常退出后的在途请求不会自动重发。授权申请和已验证目标写入 `schema_meta` 的 `push:qmsg:<班级ID>`。应用生成的备份排除密钥及发送队列，恢复后关闭服务并取消未完成申请。迁移到新实例须重新配置和验证。请保护数据库目录，限制备份读取权限。
+
+[Qmsg酱接口文档](https://qmsg.zendee.cn/docs)要求密钥放在请求路径中。部署时不要在出站代理和监控系统中记录完整 URL。同一密钥只交给一个部署使用。本地按北京时间计数，提交前预占，违规回执退回，网络结果未知等情况保守计入。仅反映本实例，平台实际计数为准。Node 每秒检查队列，Workers 随定时任务推进，低频触发时排队将更久。每次提交结束后再等至少 3.1 秒。回执最多等待十分钟，排队超过一小时转为失败。
 
 ## Docker / Node.js 数据持久化
 

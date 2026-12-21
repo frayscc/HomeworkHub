@@ -92,7 +92,7 @@ const initialPasswordFile = {
 
 const store = openStore(DATA_DIR, defaultSubjects);
 const backups = backupService(DATA_DIR, process.env.BACKUP_DIR, version);
-const { handle, runScheduledSendTick, runDailyBackup, gcSessions, clients, closeBindings } = createApp({
+const { handle, runQmsgTick, runScheduledSendTick, runDailyBackup, gcSessions, clients, closeBindings } = createApp({
   store, backups, initialPasswordFile, env: { ...process.env, APP_VERSION: version }, serveAsset, uptime: () => process.uptime()
 });
 const SESSION_GC_INTERVAL_MS = 60 * 60 * 1000;
@@ -103,6 +103,7 @@ server.listen(PORT, HOST, () => {
   console.log(`Login page: http://127.0.0.1:${PORT}/login.html`);
 });
 
+const qmsgTimer = setInterval(runQmsgTick,1000);
 const scheduleTimer = setInterval(runScheduledSendTick, 30_000);
 const backupTimer = setInterval(runDailyBackup, 60_000);
 runDailyBackup();
@@ -115,6 +116,7 @@ function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`[shutdown] received ${signal}, closing gracefully`);
+  clearInterval(qmsgTimer);
   clearInterval(scheduleTimer);
   clearInterval(backupTimer);
   clearInterval(gcTimer);

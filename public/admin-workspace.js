@@ -113,11 +113,11 @@ function createAdminWorkspace({ state, esc, cq, isAdmin, switchClass, selectPane
       stat("推送异常",overview.filter(c=>c.delivery==="failed").length,"alert","rose","failed");
     $("metrics").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.filter===filter));
     $("overview").innerHTML = table(["班级","登记学科","今日要交","作业推送","最近保存","操作"],filtered.map(c=>[
-      '<strong>'+esc(c.name)+'</strong><small>'+esc(c.teacher || "未绑定班主任")+'</small>',
+      '<strong>'+esc(c.name)+'</strong><small>'+esc(c.teacher || "未绑定班主任")+'</small>'+(c.needsRobotHelp?badge("需要 QQ 入群协助","fail"):""),
       '<div class="progress"><progress value="'+c.filled+'" max="'+c.total+'"></progress>'+c.filled+' / '+c.total+'</div>',
       '<button class="link" data-due="'+esc(c.id)+'" title="查看今日上交安排">'+c.due+' 项</button>',
       '<button class="link" data-history="'+esc(c.id)+'" title="查看推送记录">'+
-        (c.delivery==="sent"?badge("已发送","ok"):c.delivery==="failed"?badge("发送异常","fail"):badge("未发送"))+'</button>',
+        (c.delivery==="pending"?badge("处理中"):c.delivery==="sent"?badge("已发送","ok"):c.delivery==="failed"?badge("发送异常","fail"):badge("未发送"))+'</button>',
       c.updatedAt ? timestamp(c.updatedAt).split(" ").at(-1) : "—",
       `<div class="row-actions"><button class="link" data-work="${esc(c.id)}">录入</button><button class="link" data-manage="${esc(c.id)}">管理</button><a href="/c/${encodeURIComponent(c.slug)}" target="_blank" rel="noopener">看板 ↗</a></div>`
     ]),"没有符合条件的班级");
@@ -191,14 +191,14 @@ function createAdminWorkspace({ state, esc, cq, isAdmin, switchClass, selectPane
   function renderHistory() {
     const filter=$("delivery-result").value;
     const channel=$("delivery-channel").value;
-    const status=r=>r.skipped?"skip":r.ok?"ok":r.sent?"partial":"fail";
-    const result={ok:"成功",fail:"失败",partial:"部分成功",skip:"已跳过"};
+    const status=r=>r.skipped?"skip":r.pending?"pending":r.ok?"ok":r.sent?"partial":"fail";
+    const result={pending:"处理中",ok:"成功",fail:"失败",partial:"部分成功",skip:"已跳过"};
     const rows=history.filter(r=>(!filter||filter===status(r))&&(!channel||channel===r.channel));
     $("delivery-list").innerHTML=table(["时间","渠道","类型","发送人","结果","操作"],rows.map(r=>[
-      timestamp(r.createdAt),channels[r.channel],r.custom?"临时通知":r.scheduled?"定时作业":"手动作业",
+      timestamp(r.createdAt),r.provider==="qmsg"?"Qmsg酱":channels[r.channel],r.kind==="test"?"群测试":r.custom?"临时通知":r.scheduled?"定时作业":"手动作业",
       esc(r.scheduled?"系统":r.actor),badge(result[status(r)],status(r))+
-        (r.total?" "+r.sent+"/"+r.total:"")+(r.error||r.skipped?"<small>"+esc(r.error||"没有作业")+"</small>":""),
-      !r.ok&&!r.custom&&r.date===state.today&&r===history.find(item=>item.channel===r.channel&&!item.custom&&item.date===state.today)
+        (r.total?" "+r.sent+"/"+r.total:"")+(r.ids?.length?"<small>消息 ID "+esc(r.ids.join(", "))+"</small>":"")+(r.error||r.skipped?"<small>"+esc(r.error||"没有作业")+"</small>":""),
+      !r.pending&&!r.ok&&!r.custom&&r.date===state.today&&r===history.find(item=>item.channel===r.channel&&!item.custom&&item.date===state.today)
         ?'<button class="link" data-resend="'+r.channel+'">重新发送</button>':"—"
     ]),"没有符合条件的推送记录");
   }
@@ -213,7 +213,7 @@ function createAdminWorkspace({ state, esc, cq, isAdmin, switchClass, selectPane
     $("delivery-plans").innerHTML=data.schedules.map(s=>{
       const last=history.find(r=>r.channel===s.channel);
       const next=!s.active?"渠道已关闭":!s.enabled?"未启用定时推送":"每天 "+s.time+" · "+data.timezone+(s.lastSentDate===data.today?" · 今日已执行":"");
-      return '<div class="panel plan"><h3>'+channels[s.channel]+'</h3><span>'+esc(next)+'</span><small>最近记录　'+timestamp(last?.createdAt)+'</small></div>';
+      return '<div class="panel plan"><h3>'+(s.provider==='qmsg'?'Qmsg酱':channels[s.channel])+'</h3><span>'+esc(next)+'</span><small>最近记录　'+timestamp(last?.createdAt)+'</small></div>';
     }).join("");
     renderHistory();
   }
@@ -229,7 +229,10 @@ function createAdminWorkspace({ state, esc, cq, isAdmin, switchClass, selectPane
     pending.channel=channel;
     $("preview-meta").textContent=pending.name+" · "+(channels[channel]||"请选择推送渠道")+
       (pending.retry?" · 将完整重发最新内容，部分成功的消息可能重复。":"");
-    $("preview-confirm").hidden=!channel||!pending.text;
+    const q=channel==="qq" && pending.qmsg;
+    if(q) $("preview-meta").textContent+=" · Qmsg酱 · "+q.parts.length+" 段 · "+q.warning;
+    $("preview-text").textContent=q?.parts.length?q.parts.join("\n──── 分段 ────\n"):pending.text||"本班今天尚未登记作业。";
+    $("preview-confirm").hidden=!channel||!pending.text||!!q?.blocked;
     $("preview-choices").hidden=!!channel||!pending.text;
   }
   async function preview(channel, notice, retry=false, onSent) {
@@ -247,9 +250,17 @@ function createAdminWorkspace({ state, esc, cq, isAdmin, switchClass, selectPane
     $("preview-text").textContent="正在读取…";
     try {
       if(!notice && !await flushPendingSave()) throw new Error("请先处理录入页的保存提示。");
-      const data=notice?{today:state.today,preview:notice}:await api("deliveries?class="+encodeURIComponent(id));
+      const data=await api("deliveries?class="+encodeURIComponent(id));
+      if(notice) {
+        data.preview=notice;
+        if(data.qmsg) {
+          const res=await fetch("/api/qmsg/preview",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({text:notice})});
+          if(!res.ok) throw Error("无法预览通知。");
+          data.qmsg={...await res.json(),binding:data.qmsg.binding};
+        }
+      }
       if(request!==previewRequest||!dialog.open||id!==state.classId) return;
-      pending={id,name:cls.name,text:data.preview,date:data.today,notice,retry,onSent};
+      pending={id,name:cls.name,text:data.preview,date:data.today,notice,retry,onSent,qmsg:data.qmsg};
       $("preview-text").textContent=data.preview||"本班今天尚未登记作业。";
       choose(channel);
     } catch(error) { if(request===previewRequest) $("preview-text").textContent=error.message; }
@@ -264,12 +275,14 @@ function createAdminWorkspace({ state, esc, cq, isAdmin, switchClass, selectPane
     try {
       const response=await fetch("/api/"+task.channel+"/send-text?class="+encodeURIComponent(task.id),{
         method:"POST",headers:{"content-type":"application/json"},
-        body:JSON.stringify(task.notice?{content:task.notice}:{preview:task.text,date:task.date})
+        body:JSON.stringify({binding:task.qmsg?.binding,provider:task.channel==="qq"?(task.qmsg?"qmsg":"qq_official"):"wecom",
+          ...(task.notice?{content:task.notice}:{preview:task.text,date:task.date})})
       });
       const data=await response.json();
       if(task!==pending) return;
+      if(task.channel==="qq") document.dispatchEvent(new Event("qq-delivery"));
       $("preview-result").textContent=data.skipped?"无作业，已跳过":data.ok?"已发送 "+data.sent+" 条消息":(data.sent?"已发送 "+data.sent+"/"+data.total+" 条。":"")+(data.error||"发送失败");
-      if(data.ok && task.onSent) task.onSent();
+      if((data.ok || data.pending) && task.onSent) task.onSent();
     } catch { if(task===pending) $("preview-result").textContent="未收到发送结果，请先核对推送记录。"; }
     finally {
       button.disabled=false;

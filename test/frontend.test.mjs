@@ -191,13 +191,17 @@ test("web pages preload only the small UI font and admin exposes QQ push setting
   const [styles, admin] = await Promise.all([pageSource("styles.css"), pageSource("admin.html")]);
   assert.match(styles, /font-family: "LXGW WenKai UI"/);
   assert.doesNotMatch(styles, /src: url\("\/fonts\/NotoSansSC-Regular\.woff2"\)/);
-  assert.match(admin, /id="qq-group-openid"/);
+  assert.doesNotMatch(admin, /id="qq-(group-openid|app-secret|app-id)"/);
+  const awaitedGroupScript = await pageSource("group-binding.js");
+  assert.doesNotThrow(()=>new vm.Script(awaitedGroupScript));
+
   const workspace = await pageSource("admin-workspace.js");
   assert.doesNotThrow(() => new vm.Script(workspace));
   assert.match(admin, /admin-workspace\.js\?v=__APP_VERSION__/);
   assert.match(admin, /admin\.css\?v=__APP_VERSION__/);
   assert.match(workspace, /send-text/);
-  assert.match(admin, /id="qq-app-secret"/);
+  assert.match(admin, /id="qq-assist"/);
+  assert.match(admin, /id="qq-steps"/);
   assert.match(admin, /data-push-active/);
 });
 
