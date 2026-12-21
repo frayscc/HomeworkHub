@@ -2,7 +2,7 @@
 
 课代表逐行登记作业，学生在教室大屏上看全班任务。第二天早上，点一下「今日要交」，就能按学科核对要收的作业。
 
-**v1.2.0** · [MIT 许可证](./LICENSE) · [使用指南](./docs/guide.md) · [版本变化](./CHANGELOG.md) · [升级已有站点](./DEPLOY.md#升级和回滚)
+**v1.3.0** · [MIT 许可证](./LICENSE) · [使用指南](./docs/guide.md) · [版本变化](./CHANGELOG.md) · [升级已有站点](./DEPLOY.md#升级和回滚)
 
 ![模拟班级的作业登记页，三栏显示七个学科、锁定状态和上交日期](./docs/images/classroom.png)
 
@@ -43,8 +43,8 @@ docker compose exec -T homework cat /app/data/initial-admin-password.txt
 **镜像尚未发布或需要从源码构建时**，改用以下命令。
 
 ```bash
-docker build --build-arg APP_VERSION=1.2.0 -t homeworkhub:1.2.0-local .
-HOMEWORKHUB_IMAGE=homeworkhub:1.2.0-local docker compose up -d --wait --pull never
+docker build --build-arg APP_VERSION=1.3.0 -t homeworkhub:1.3.0-local .
+HOMEWORKHUB_IMAGE=homeworkhub:1.3.0-local docker compose up -d --wait --pull never
 docker compose exec -T homework cat /app/data/initial-admin-password.txt
 ```
 
