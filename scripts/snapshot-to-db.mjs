@@ -6,6 +6,7 @@ import { tables, snapshotFormat } from '../lib/snapshot.mjs';
 const [, , source, destination] = process.argv;
 if (!source || !destination) throw new Error('Usage: npm run snapshot:convert -- snapshot.json new-file.db');
 const snapshot = JSON.parse(await readFile(source, 'utf8'));
+if (snapshot.tables && !Object.hasOwn(snapshot.tables,'homework_reminders')) snapshot.tables.homework_reminders=[];
 if (snapshot.format !== snapshotFormat || !tables.every(t => Array.isArray(snapshot.tables?.[t]))) {
   throw new Error('Invalid HomeworkHub snapshot');
 }

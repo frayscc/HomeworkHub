@@ -156,6 +156,20 @@ test("entry workspaces expose structured rows and due-date controls", async () =
   }
 });
 
+test("due labels compare board dates using Monday weeks including year and leap-day boundaries", async () => {
+  const sandbox = { window:{}, document:{ addEventListener() {} } };
+  vm.runInNewContext(await pageSource("board-tools.js"), sandbox);
+  const { dueLabel } = sandbox.window.HomeworkDisplay;
+  for (const [from,to,expected] of [
+    ["2026-12-21",null,""], ["2026-12-21","2026-12-21","今"],
+    ["2026-12-21","2026-12-22","明"], ["2026-12-21","2026-12-23","后"],
+    ["2026-12-21","2026-12-27","周日"], ["2026-12-27","2026-12-28","下周一"],
+    ["2026-12-26","2026-12-28","下周一"], ["2026-12-21","2027-01-03","下周日"],
+    ["2026-12-21","2027-01-04","01.04交"], ["2026-12-01","2026-12-24","12.24交"],
+    ["2028-02-27","2028-02-29","下周二"], ["2028-02-28","2028-03-01","后"]
+  ]) assert.equal(dueLabel(from,to),expected,from+" to "+to);
+});
+
 test("read-only homework boards render compact due-date tags", async () => {
   for (const page of ["classroom.html", "view.html"]) {
     const source = await pageSource(page);

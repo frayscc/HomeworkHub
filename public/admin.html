@@ -11,6 +11,7 @@
   <script src="/group-binding.js?v=__APP_VERSION__"></script>
   <script src="/editor-sync.js?v=__APP_VERSION__"></script>
   <script src="/board-tools.js?v=__APP_VERSION__"></script>
+  <script src="/reminders.js?v=__APP_VERSION__"></script>
   <script>(function () { var t = localStorage.getItem("hh-theme"); if (t) document.documentElement.dataset.theme = t; })();</script>
   <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js?v=__APP_VERSION__", { updateViaCache: "none" }).catch(function () {});</script>
 </head>
@@ -78,7 +79,10 @@
             <div class="field-row"><button class="btn primary">完成设置</button><span class="hint" role="status" id="setup-status"></span></div>
           </form>
         </section>
-        <div id="failure-note" role="status" hidden></div>
+        <div id="failure-note" role="status" hidden>
+          <span id="failure-text"></span>
+          <button type="button" class="btn sm" id="clear-alerts">清除异常提醒</button>
+        </div>
         <div class="metrics" id="metrics" aria-live="polite"></div>
         <div class="panel table-panel">
           <div class="table-tools"><div class="field-row"><h3>班级概览</h3><button class="btn sm" id="demo-toggle" hidden>创建演示班</button></div>
@@ -281,6 +285,7 @@
             <button class="btn sm" type="button" id="robot-reload">刷新状态</button>
           </div>
           <div id="robot-list"></div>
+          <div id="robot-systems" hidden></div>
           <div class="table-foot">班主任默认管理本班推送。需要其他老师协助时，可指定一位班主任代管 QQ 群绑定和定时计划。</div>
         </details>
         <div class="col-2">
@@ -498,15 +503,7 @@
       return Object.fromEntries(state.subjects.map(subject => [subject, grouped[subject].join("\n")]));
     }
     function addDays(date, count) { const d = new Date(`${date}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + count); return d.toISOString().slice(0, 10); }
-    function dueLabel(assignedDate, dueDate) {
-      if (!dueDate) return "";
-      const diff = Math.round((Date.parse(`${dueDate}T00:00:00Z`) - Date.parse(`${assignedDate}T00:00:00Z`)) / 86400000);
-      if (diff === 1) return "明";
-      if (diff === 2) return "后";
-      const d = new Date(`${dueDate}T00:00:00Z`);
-      const week = WEEK_CN[d.getUTCDay()];
-      return week;
-    }
+    const { dueLabel } = HomeworkDisplay;
 
     function observeAppVersion(version) {
       if (!version) return;
@@ -856,7 +853,7 @@
       row.querySelector(".item-icon-btn").addEventListener("click", () => {
         if (row.dataset.dueDate && !confirm("此项已设置上交日期，确定删除吗？")) return;
         const parent = row.parentElement; row.remove();
-        if (!parent.querySelector(".homework-item-row")) parent.prepend(createItemRow(subject));
+        if (!parent.querySelector(".homework-item-row, .quoted-row")) parent.prepend(createItemRow(subject));
         queueSave();
       });
       updateDueButton(row);
@@ -891,6 +888,7 @@
       });
     }
 
+    const reminders = createReminders({state, root:entryList, editable:true, createItemRow, dueLabel});
     function renderEntries() {
       const day = state.days[state.selected] || {};
       const items = HomeworkSubjectLock.replaceItems(itemsForDay(day), state.subjectLocks, state.selected);
@@ -901,13 +899,15 @@
         const container = section.querySelector(".homework-items");
         const subjectItems = items.filter(item => item.subject === name).sort((a, b) => a.sortOrder - b.sortOrder);
         for (const item of subjectItems.length ? subjectItems : [{}]) container.appendChild(createItemRow(name, item));
-        section.querySelector(".add-homework-item").addEventListener("click", () => { const row = createItemRow(name); container.appendChild(row); HomeworkDisplay.numberRows(entryList); row.querySelector("textarea").focus(); });
+        section.querySelector(".add-homework-item").addEventListener("click", () => { const row = createItemRow(name); container.insertBefore(row,container.querySelector(".quoted-row")); HomeworkDisplay.numberRows(entryList); row.querySelector("textarea").focus(); });
         const locked = state.subjectLocks?.date === state.selected && state.subjectLocks.locked.includes(name);
         if (locked) section.querySelectorAll("textarea, button").forEach(control => { control.disabled = true; });
         const button = lockButton(name);
         if (button) section.querySelector(".lab").append(button);
+        section.dataset.reminders=name;
         entryList.appendChild(section);
       }
+      reminders.mount();
       HomeworkDisplay.numberRows(entryList);
     }
     function collectItems() {
@@ -1538,6 +1538,8 @@
       "user.create": "创建账号", "user.update": "修改账号资料", "user.upsert": "创建或更新账号", "user.delete": "删除账号", "password.change": "修改本人密码",
       "password.reset": "重置账号密码", "wecom.send": "推送企业微信", "wecom.send_scheduled": "定时推送企业微信",
       "wecom.schedule": "修改企业微信推送计划", "qq.send": "推送 QQ 群", "qq.send_scheduled": "定时推送 QQ 群",
+      "reminder.add":"引用作业", "reminder.remove":"取消作业引用",
+      "delivery.clear":"清除推送异常提醒", "qq.release":"清除系统机器人", "qq.dismiss":"清除机器人提醒",
       "qq.scan":"扫码接入", "qq.grant":"管理班级推送授权", "qq.authorize":"授权个人机器人", "qq.remove":"移除个人机器人", "qq.renew":"更新机器人授权",
       "qq.schedule": "修改 QQ 推送计划", "qq.bind_start": "发起 QQ 群绑定", "qq.bind": "绑定 QQ 群", "qq.rebind":"换绑 QQ 群", "qq.unlink":"解绑 QQ 群", "qq.help":"申请 QQ 绑定协助",
       "qq.bind_cancel":"取消 QQ 群绑定", "qq.identified":"验证群口令", "qq.test":"测试 QQ 推送", "qq.bind_test":"发送群验证码", "qq.verify_failed":"群验证码核对失败", "qq.state":"QQ 群权限或成员状态变更"
@@ -1617,6 +1619,7 @@
       es.onmessage = event => {
         if (classId !== state.classId || state.es !== es) return;
         const payload = JSON.parse(event.data);
+        reminders.receive(payload);
         if (payload.type === "state") {
           observeAppVersion(payload.state.appVersion);
           state.today = payload.state.today || state.today;
@@ -1634,6 +1637,7 @@
         } else {
           observeAppVersion(payload.appVersion);
           state.today = payload.today || state.today;
+          if (payload.type === "reminders" && state.panel==="home") workspace.load("home");
           if (payload.type === "day") {
             const editingSameDay = state.selected === payload.date && (state.dirty || state.saveInFlight || entryList.contains(document.activeElement));
             if (!editingSameDay) state.days[payload.date] = payload.day;

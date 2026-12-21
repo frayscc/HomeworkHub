@@ -20,7 +20,7 @@ function fixture(t) {
     store.upsertUser({username,classId,passwordHash:'fake',role:'teacher'});
     f[username]=store.getUser(username);
   }
-  const base={store,env:{},recordAudit:()=>{},userForToken:t=>store.getUser(t),
+  const base={store,env:f.env={},recordAudit:()=>{},userForToken:t=>store.getUser(t),
     getToken:async b=>'token-'+b.appId,fetchRequest:async url=>Response.json(url.endsWith('/bot_state')?
       {allow_proactive_msg:true}:{username:'模拟机器人',share_url:'https://qun.qq.com/example'})};
   const manager=f.manager=createRobotManager({...base,now:()=>f.now,startQrConnect(cb,options) {
@@ -175,6 +175,70 @@ test('migration encrypts legacy credentials, pauses retired targets without disc
   const check=new Database(path.join(f.dir,'homework.db'),{readonly:true});
   assert.match(check.prepare('SELECT qq_app_secret FROM classes').get().qq_app_secret,/^vault1:/);
   check.close();
+});
+
+test('acknowledging robot alerts never hides a later failure or clears the binding',t=>{
+  const {store,manager}=fixture(t);
+  const id='two';
+  const view=()=>manager.overview().classes.find(c=>c.id===id);
+  store.setQqSchedule(id,{appId:'121212',appSecret:'test',enabled:true,groupOpenid:'GROUP_ABC',time:'18:00'});
+  const notice={status:'error',reason:'网络异常',last:{createdAt:'2026-12-21T08:00:00Z',ok:false}};
+  store.setPushState(id,'qq_official',notice);
+  const key=view().alert;
+  assert.ok(manager.dismiss(id,key).ok);
+  assert.equal(view().alert,'');
+  assert.equal(view().reason,'');
+  assert.equal(store.getQqSchedule(id).groupOpenid,'GROUP_ABC');
+  assert.equal(store.getQqSchedule(id).enabled,true);
+  assert.equal(store.getPushState(id,'qq_official').last.ok,false);
+  store.setPushState(id,'qq_official',{...store.getPushState(id,'qq_official'),last:{...notice.last,createdAt:'2026-12-21T08:05:00Z'}});
+  assert.ok(manager.dismiss(id,key).error);
+  assert.ok(view().alert);
+  assert.equal(view().reason,notice.reason);
+});
+
+test('release removes only the chosen system reservation and permits verified personal re-enrollment',async t=>{
+  const f=fixture(t), m=f.manager, db=f.store;
+  const personal=(await f.authorize(f.bob,'222222')).bot;
+  await f.bind(f.bob,'two',personal.id,'222222','GROUP_BBBB');
+  Object.assign(f.env,{QQ_BOT_APP_ID:'123456',QQ_BOT_APP_SECRET:'system-secret'});
+  db.setQqSchedule('two',{...db.getQqSchedule('two'),appId:'123456',appSecret:'stale'});
+  db.setQqSchedule('default',{active:true,enabled:true,groupOpenid:'SYSTEM_A',time:'19:10',lastSentDate:'2026-12-21'});
+  db.setQqSchedule('extra',{appId:'999999',appSecret:'other',groupOpenid:'OTHER_SYS',enabled:true,time:'18:00'});
+  m.pinSystemTargets();
+  const blocked=await f.authorize(f.amy,'123456');
+  assert.match(blocked.reason,/系统机器人/);
+  const chosen=()=>m.overview().systems.find(s=>s.suffix==='3456');
+  assert.deepEqual(chosen().targets,[db.getClass('default').name]);
+  assert.doesNotMatch(JSON.stringify(chosen()),/system-secret|stale|SYSTEM_A|123456/);
+  const stale=chosen().key;
+  db.setQqSchedule('default',{...db.getQqSchedule('default'),groupOpenid:'SYSTEM_B'});
+  assert.ok(m.releaseSystem(stale).error);
+  const key=chosen().key;
+  assert.ok(m.releaseSystem(key).ok);
+  assert.ok(m.releaseSystem(key).error);
+  const reset=db.getQqSchedule('default');
+  assert.equal(reset.groupOpenid,'');
+  assert.equal(reset.enabled,false);
+  assert.equal(reset.active,false);
+  assert.equal(reset.time,'19:10');
+  assert.equal(reset.lastSentDate,'2026-12-21');
+  assert.equal(m.credentials(reset),null);
+  assert.equal(db.getQqSchedule('two').appSecret,'');
+  assert.equal(db.getQqSchedule('two').groupOpenid,'GROUP_BBBB');
+  assert.equal(db.getQqSchedule('two').enabled,true);
+  assert.equal(m.credentials(db.getQqSchedule('two')).appId,'222222');
+  assert.equal(m.credentials(db.getQqSchedule('extra')).appId,'999999');
+  const result=await f.authorize(f.amy,'123456');
+  assert.equal(result.stage,'authorized');
+  assert.match((await f.authorize(f.bob,'123456')).reason,/其他个人账号/);
+  await f.bind(f.amy,'default',result.bot.id,'123456','NEW_GROUP');
+  db.close();
+  f.store=openStore(f.dir,['语文']);
+  const restarted=createRobotManager({store:f.store,env:f.env});
+  assert.equal(restarted.credentials({}),null);
+  assert.equal(restarted.credentials(f.store.getQqSchedule('default')).appId,'123456');
+  assert.equal(restarted.overview().systems.length,1);
 });
 
 test('a different system AppID cannot silently reuse a previously bound openid',t=>{

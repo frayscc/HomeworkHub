@@ -590,7 +590,21 @@ test('teachers cannot select system bots, signed system webhooks remain supporte
   assert.equal((await help.json()).schedule.help,true);
   const admin = await login('admin',ADMIN_PASSWORD);
   const dashboard = await (await api('/api/dashboard',{cookie:admin.cookie})).json();
-  assert.ok(dashboard.classes.some(c=>c.slug==='push-scope-test' && c.needsRobotHelp));
+  const cls=dashboard.classes.find(c=>c.slug==='push-scope-test');
+  assert.ok(cls.needsRobotHelp);
+  const overview=async()=> (await api('/api/qq/robots',{cookie:admin.cookie})).json();
+  const data=await overview();
+  const alert=data.classes.find(c=>c.id===cls.id).alert;
+  const post=(path,body,auth=admin.cookie)=>api('/api/qq/robots/'+path,{method:'POST',cookie:auth,body});
+  const dismiss='dismiss?class='+cls.id;
+  assert.equal((await post(dismiss,{confirm:true,alert},cookie)).status,403);
+  assert.equal((await post(dismiss,{confirm:true,alert})).status,200);
+  assert.equal((await overview()).classes.find(c=>c.id===cls.id).help,false);
+  const release={key:data.systems[0].key,confirm:true};
+  assert.equal((await post('release',release,cookie)).status,403);
+  assert.equal((await post('release',{...release,confirm:false})).status,403);
+  assert.equal((await post('release',release)).status,200);
+  assert.deepEqual((await overview()).systems,[]);
 });
 
 test('concurrent edits to different subjects are merged without data loss', async () => {
@@ -1085,6 +1099,52 @@ test('empty homework skips both channels before accessing a robot', async () => 
   }
 });
 
+test('history reminders link once, respect class and locks, and never create a second deadline',async()=>{
+  const {cookie}=await login('admin',ADMIN_PASSWORD);
+  const teacher=await login('push_head','push-head-pass');
+  const cls=(await (await api('/api/auth/me',{cookie:teacher.cookie})).json()).user.classId;
+  const today=todayKey();
+  const offset=n=>new Date(Date.parse(today)+n*86400000).toISOString().slice(0,10);
+  const date=offset(-4), dueDate=offset(2), subject='语文';
+  const query='?class='+cls;
+  const get=async path=>(await api('/api/'+path+query,{cookie})).json();
+  const {epoch}=await get('state');
+  const put=(path,body)=>api('/api/'+path+query,{cookie,method:'PUT',body});
+  const save=items=>put('day',{date,items});
+  const original={subject,content:'阅读第九章',dueDate};
+  const {items:[item]}=await (await save([original])).json();
+  const change=(visible,overrides={},auth=teacher.cookie)=>api('/api/reminders'+query,{
+    method:'PUT',cookie:auth,body:{date:today,epoch,subject,id:item.id,visible,...overrides}});
+  const choices=await (await api('/api/reminders'+query+'&subject=语文&assigned='+date,{cookie})).json();
+  assert.equal(choices.choices[0].id,item.id);
+  assert.equal((await change(true,{},(await login('classroom1','pass1234')).cookie)).status,403);
+  assert.equal((await change(true,{date})).status,409);
+  assert.equal((await change(true,{subject:'数学'})).status,409);
+  assert.equal((await change(true)).status,200);
+  assert.equal((await (await change(true)).json()).items.length,1);
+  assert.equal((await get('day')).items.length,0);
+  const due=async()=>(await (await api('/api/due-items'+query+'&date='+dueDate,{cookie})).json()).items;
+  assert.deepEqual((await due()).map(i=>i.id),[item.id]);
+  assert.equal((await (await api('/api/dashboard',{cookie})).json()).classes.find(c=>c.id===cls).filled,1);
+  const preview=await get('deliveries');
+  assert.match(preview.qqPreview,/①阅读第九章（\d+月\d+日上交）/);
+  assert.match(preview.preview,/①阅读第九章/);
+  const lock=action=>put('subject-locks',{date:today,subject,action,pin:'547921'});
+  assert.equal((await lock('configure')).status,200);
+  assert.equal((await lock('lock')).status,200);
+  assert.equal((await change(false)).status,423);
+  assert.equal((await lock('unlock')).status,200);
+  await save([{...item,content:'阅读第十章'}]);
+  assert.equal((await get('reminders')).items[0].content,'阅读第十章');
+  assert.equal((await change(false)).status,200);
+  assert.equal((await due()).length,1);
+  assert.equal((await get('reminders')).items.length,0);
+  await change(true);
+  await save([]);
+  assert.equal((await get('reminders')).items.length,0);
+  assert.equal((await due()).length,0);
+});
+
 test('subject PIN locks protect text, due dates and subject visibility until unlocked', async () => {
   const admin = await login('admin', ADMIN_PASSWORD);
   const classroom = await login('classroom1', 'pass1234');
@@ -1225,6 +1285,16 @@ test('class overview, delivery preview and hidden homework stay scoped and consi
   assert.equal(delivery.history[0].channel, 'wecom');
   assert.doesNotMatch(JSON.stringify(delivery.schedules), /webhook|appSecret|groupOpenid/i);
   assert.equal((await row()).delivery, 'failed');
+  const clear=async (failureId,auth=cookie)=>api('/api/dashboard/clear',{method:'POST',cookie:auth,
+    body:{confirm:true,alerts:[{id:cls.id,failureId}]}});
+  const first=(await row()).failureId;
+  assert.equal((await clear(first,teacher)).status,403);
+  assert.equal((await clear(first)).status,200);
+  assert.equal((await row()).delivery,'acknowledged');
+  assert.deepEqual((await get('deliveries')).history,delivery.history);
+  assert.equal((await send({})).status,400);
+  assert.equal((await clear(first)).status,409);
+  assert.equal((await row()).delivery,'failed');
   const pinned = await (await api('/api/deliveries' + query, { cookie: teacher })).json();
   assert.deepEqual(pinned, await (await api('/api/deliveries', { cookie: teacher })).json());
   assert.equal((await put('subjects', { subjects: ['数学', '语文'] })).status, 200);

@@ -167,6 +167,37 @@ function createRobotUI({workspace,esc,cq,groupBinding,apply,home}) {
   }
   el('form').onsubmit=e=>{e.preventDefault();if (!save.disabled) grant(manager.value);};
   revoke.onclick=()=>grant('');
+  async function confirmedAction(button,path,body,message) {
+    if (!confirm(message)) return;
+    button.disabled=true;
+    try {
+      await api(path,'POST',{...body,confirm:true});
+      await admin();
+    } catch(e) {el('feedback').textContent=e.message;}
+    finally {button.disabled=false;}
+  }
+  function renderSystems(systems) {
+    const root=el('systems');
+    root.hidden=!systems.length;
+    root.replaceChildren();
+    for (const bot of systems) {
+      const row=document.createElement('div'), text=document.createElement('div');
+      const title=document.createElement('strong'), note=document.createElement('small');
+      const button=document.createElement('button');
+      title.textContent='系统机器人'+(bot.suffix?' · 尾号 '+bot.suffix:'');
+      const impact=bot.targets.length?'将解除以下班级的群绑定并暂停 QQ 推送：'+bot.targets.join('、'):'没有使用此配置的群绑定。';
+      const source=[bot.deployment?'服务器配置':'',...bot.sources].filter(Boolean).join('、');
+      note.textContent='来源：'+source+'。'+impact;
+      text.append(title,note);
+      button.type='button';
+      button.className='btn sm';
+      button.textContent='清除系统机器人';
+      button.onclick=()=>confirmedAction(button,'/release',{key:bot.key},
+        '确认清除'+title.textContent+'？\n'+impact+'\n仅清除本站旧配置，不会注销腾讯机器人。清除后请班主任重新扫码、绑定群并开启推送。');
+      row.append(text,button);
+      root.append(row);
+    }
+  }
   async function admin() {
     const seq=++request, feedback=el('feedback'), list=el('list');
     el('reload').disabled=true;
@@ -175,17 +206,26 @@ function createRobotUI({workspace,esc,cq,groupBinding,apply,home}) {
       const data=await api();
       if (seq!==request) return;
       const rows=data.classes;
+      renderSystems(data.systems || []);
       el('summary').textContent='已绑定 '+rows.filter(c=>c.status!=='未绑定').length+' / '+rows.length+' 班';
       feedback.textContent='个人机器人 '+data.bots.length+' 台 · 仅显示在用班级';
       list.innerHTML=table(['班级 / 班主任','机器人 / 所属账号','群状态','定时推送','最近发送','推送代管'],rows.map((c,i)=>[
         detail('<strong>'+esc(c.name)+'</strong>',c.teacher || '未设班主任'),
         detail(esc(c.bot || '—'),c.owner),
-        detail(badge(c.status,c.status==='已绑定'?'ok':['已暂停','未绑定','待验证'].includes(c.status)?'':'fail'),c.reason),
+        detail(badge(c.status,c.status==='已绑定'?'ok':['已暂停','未绑定','待验证'].includes(c.status)?'':'fail'),c.reason)+
+          (c.help?'<small>需要入群协助</small>':'')+
+          (c.alert?'<button class="link" data-dismiss-alert="'+i+'">清除提醒</button>':''),
         c.schedule?'每天 '+esc(c.schedule):c.status==='未绑定'?'—':'未开启',
-        c.last?detail(badge((c.lastKind==='test'?'测试':'')+(c.lastOk?'成功':'失败'),c.lastOk?'ok':'fail'),timestamp(c.last,{year:'numeric'})):'暂无记录',
+        c.dismissed && !c.lastOk?'提醒已清除':c.last?detail(badge((c.lastKind==='test'?'测试':'')+(c.lastOk?'成功':'失败'),c.lastOk?'ok':'fail'),timestamp(c.last,{year:'numeric'})):'暂无记录',
         detail('<button class="link" data-grant="'+i+'" aria-label="'+esc(c.name)+' 推送代管">'+(c.manager?'更改代管':'设置代管')+'</button>',c.manager+(c.manager && !c.managerActive?'（失效）':''))
       ]),'暂无在用班级');
       list.onclick=e=>{
+        const dismiss=e.target.closest('[data-dismiss-alert]');
+        if (dismiss) {
+          const row=rows[dismiss.dataset.dismissAlert];
+          return confirmedAction(dismiss,'/dismiss?class='+encodeURIComponent(row.id),{alert:row.alert},
+            '清除 '+row.name+' 的机器人提醒？保留发送记录，不改变群绑定或定时计划。');
+        }
         const button=e.target.closest('[data-grant]');
         if (button) editDelegate(rows[button.dataset.grant],data);
       };

@@ -40,6 +40,20 @@
     return '<svg class="subject-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="' + path + '"/></svg>';
   }
 
+  // Compare calendar dates against the day on the board. Weeks start on Monday.
+  function dueLabel(displayDate, dueDate) {
+    if (!dueDate) return "";
+    const start = new Date(displayDate + "T00:00:00Z");
+    const due = new Date(dueDate + "T00:00:00Z");
+    const days = (due - start) / 86400000;
+    const weekDay = (start.getUTCDay() + 6) % 7;
+    const week = Math.floor((weekDay + days) / 7);
+    if (days < 0 || week > 1) return dueDate.slice(5).replace("-", ".") + "交";
+    const weekday = "周" + "日一二三四五六"[due.getUTCDay()];
+    if (week === 1) return "下" + weekday;
+    return ["今", "明", "后"][days] || weekday;
+  }
+
   // Keep typed list prefixes visible without adding a second marker. Never
   // strip digits from the saved text (e.g. page numbers or decimal exercises).
   function marker(content, index) {
@@ -47,18 +61,18 @@
   }
   function numberRows(root) {
     const counts = new Map();
-    for (const row of root.querySelectorAll(".homework-item-row")) {
+    for (const row of root.querySelectorAll(".homework-item-row, .quoted-row")) {
       const name = row.dataset.subject;
       const index = counts.get(name) || 0;
       const input = row.querySelector("textarea");
-      const number = marker(input.value, index);
+      const number = marker(input ? input.value : row.querySelector(".quote-content").textContent, index);
       if (row.dataset.number !== number) row.dataset.number = number;
       const label = name + "作业第 " + (index + 1) + " 项";
-      if (input.getAttribute("aria-label") !== label) input.setAttribute("aria-label", label);
+      if (input && input.getAttribute("aria-label") !== label) input.setAttribute("aria-label", label);
       counts.set(name, index + 1);
     }
   }
-  window.HomeworkDisplay = { icon, marker, numberRows };
+  window.HomeworkDisplay = { icon, marker, numberRows, dueLabel };
 
   // Read-only boards and editors share the same lock indicators.
   window.subjectLockIndicator = (subject, status, button) => {

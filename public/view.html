@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/styles.css?v=__APP_VERSION__">
   <script defer src="/workspace-clock.js?v=__APP_VERSION__"></script>
   <script src="/board-tools.js?v=__APP_VERSION__"></script>
+  <script src="/reminders.js?v=__APP_VERSION__"></script>
   <script src="/screen-fit.js?v=__APP_VERSION__"></script>
   <script>(function () { var t = localStorage.getItem("hh-theme"); if (t) document.documentElement.dataset.theme = t; })();</script>
   <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js?v=__APP_VERSION__", { updateViaCache: "none" }).catch(function () {});</script>
@@ -95,15 +96,7 @@
     function displayCN(s) { const [y, m, d] = s.split("-").map(Number); return `${y} 年 ${m} 月 ${d} 日`; }
     function esc(v) { return String(v ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
     function isToday(d) { return d === todayStr(); }
-    function dueLabel(assignedDate, dueDate) {
-      if (!dueDate) return "";
-      const diff = Math.round((Date.parse(`${dueDate}T00:00:00Z`) - Date.parse(`${assignedDate}T00:00:00Z`)) / 86400000);
-      if (diff === 1) return "明";
-      if (diff === 2) return "后";
-      const d = new Date(`${dueDate}T00:00:00Z`);
-      const week = WEEK_CN[d.getUTCDay()];
-      return week;
-    }
+    const { dueLabel } = HomeworkDisplay;
     function assignedLabel(date, dueDate) {
       const diff = Math.round((Date.parse(`${dueDate}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86400000);
       if (diff === 1) return "昨日布置";
@@ -144,6 +137,7 @@
 
     const screenFit = HomeworkScreenFit.create({ grid, state, board: document.querySelector(".board") });
 
+    const reminders = createReminders({state, root:grid, dueLabel, schedule:()=>screenFit.schedule()});
     function render() {
       if (state.class && state.class.name) {
         document.getElementById("brand-name").textContent = state.class.name;
@@ -173,9 +167,10 @@
           const status = locks.locked.includes(name) ? "locked" : locks.classPinConfigured || locks.configured.includes(name) ? "open" : "unset";
           card.querySelector(".c-top").append(subjectLockIndicator(name, status));
         }
+        card.dataset.reminders = name;
         grid.appendChild(card);
       }
-      screenFit.schedule();
+      reminders.mount();
     }
     function queueRender() { clearTimeout(state.renderTimer); state.renderTimer = setTimeout(render, 100); }
 
@@ -331,6 +326,7 @@
       es.onopen = () => setStatus(TXT.realtime, "good");
       es.onmessage = event => {
         const payload = JSON.parse(event.data);
+        reminders.receive(payload);
         const update = payload.type === "state" ? payload.state : payload;
         if (state.today && update.today && update.today !== state.today) {
           loadState().then(() => { if (state.dueOpen) loadDueSummary(); }).catch(() => {});

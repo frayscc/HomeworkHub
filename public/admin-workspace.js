@@ -117,7 +117,7 @@ function createAdminWorkspace({ state, esc, cq, isAdmin, switchClass, selectPane
       '<div class="progress"><progress value="'+c.filled+'" max="'+c.total+'"></progress>'+c.filled+' / '+c.total+'</div>',
       '<button class="link" data-due="'+esc(c.id)+'" title="查看今日上交安排">'+c.due+' 项</button>',
       '<button class="link" data-history="'+esc(c.id)+'" title="查看推送记录">'+
-        (c.delivery==="pending"?badge("处理中"):c.delivery==="sent"?badge("已发送","ok"):c.delivery==="failed"?badge("发送异常","fail"):badge("未发送"))+'</button>',
+        (c.delivery==="pending"?badge("处理中"):c.delivery==="sent"?badge("已发送","ok"):c.delivery==="failed"?badge("发送异常","fail"):c.delivery==="acknowledged"?badge("异常已处理"):badge("未发送"))+'</button>',
       c.updatedAt ? timestamp(c.updatedAt).split(" ").at(-1) : "—",
       `<div class="row-actions"><button class="link" data-work="${esc(c.id)}">录入</button><button class="link" data-manage="${esc(c.id)}">管理</button><a href="/c/${encodeURIComponent(c.slug)}" target="_blank" rel="noopener">看板 ↗</a></div>`
     ]),"没有符合条件的班级");
@@ -136,10 +136,21 @@ function createAdminWorkspace({ state, esc, cq, isAdmin, switchClass, selectPane
     document.querySelector(".brand-sub").textContent=(result.setup.school || "作业管理")+" · "+result.version;
     const failed=overview.filter(c=>c.delivery==="failed");
     $("failure-note").hidden=!failed.length;
-    $("failure-note").textContent=failed.map(c=>c.name).join("、")+" 今日推送异常，请在推送记录核对接收情况再重发。";
+    $("failure-text").textContent=failed.map(c=>c.name).join("、")+" 今日推送异常，请在推送记录核对接收情况再重发。";
     $("today-label").textContent = new Date(result.today+"T12:00:00Z").toLocaleDateString("zh-CN",{year:"numeric",month:"long",day:"numeric",weekday:"long",timeZone:"UTC"});
     renderHome();
   }
+  $("clear-alerts").onclick=async e=>{
+    const alerts=overview.filter(c=>c.delivery==="failed").map(({id,failureId})=>({id,failureId}));
+    if (!alerts.length || !confirm("清除当前 "+alerts.length+" 个班级的今日推送异常提醒？发送记录会保留，不会补发消息。")) return;
+    const button=e.currentTarget;
+    button.disabled=true;
+    try {
+      await api("dashboard/clear","POST",{alerts,confirm:true});
+      await home();
+    } catch (error) {notify(error.message);}
+    finally {button.disabled=false;}
+  };
   $("find-board").oninput = $("board-filter").onchange = renderHome;
   $("metrics").onclick = e => {
     const button=e.target.closest("[data-filter]");

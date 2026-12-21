@@ -46,6 +46,21 @@ test('admin reset needs explicit confirmation, revokes sessions and refuses to o
   assert.equal((await readFile(file,'utf8')).trim(),secret);
 });
 
+test('reminders survive backups and older snapshots restore without reminder rows',async t=>{
+  const {dir,store}=await fixture(t);
+  const backups=backupService(dir,null,'test');
+  const {items:[item]}=store.saveDay('default','2026-03-01',{语文:'阅读'});
+  store.setReminder('default','2026-03-02','语文',item.id,true);
+  const copy=backups.read(await backups.create());
+  store.saveDay('default','2026-03-01',{});
+  store.restore(copy);
+  assert.equal(store.getReminders('default','2026-03-02')[0].content,'阅读');
+  delete copy.tables.homework_reminders;
+  store.restore(copy);
+  assert.deepEqual(store.getReminders('default','2026-03-02'),[]);
+  assert.equal(store.getDay('default','2026-03-01').items.length,1);
+});
+
 test('invalid snapshot rolls back writes including session deletion, valid restore retains current admin credentials', async t => {
   const { dir, store } = await fixture(t);
   const backups = backupService(dir,null,'1.0.0');

@@ -158,6 +158,9 @@ try {
     await fits(admin);
     if (process.env.HH_CAPTURE) await admin.locator('#robot-admin').screenshot({path:path.join(process.env.HH_CAPTURE,'robot-'+width+'.png')});
   }
+  await admin.click('#robot-systems button');
+  await admin.waitForSelector('#robot-systems',{state:'hidden'});
+  assert.equal((await (await teacher.request.get('/api/qq/schedule')).json()).schedule.botId,personalBot);
   await otherRow.locator('[data-grant]').click();
   await admin.selectOption('#robot-manager','headteacher');
   await admin.click('#robot-save');
@@ -166,6 +169,14 @@ try {
   await admin.click('#robot-revoke');
   await otherRow.getByText('设置代管').waitFor();
   await admin.setViewportSize({width:1440,height:900});
+  const otherId=(await other.json()).class.id;
+  await put('day?class='+otherId,{items:[{subject:'数学',content:'示例作业'}]});
+  const failed=await admin.request.post('/api/wecom/send-text?class='+otherId,{data:{}});
+  assert.equal(failed.status(),400);
+  await admin.click('#nav [data-p=home]');
+  await admin.click('#clear-alerts');
+  await admin.waitForSelector('#failure-note',{state:'hidden'});
+  await admin.waitForSelector('#overview:has-text("异常已处理")');
   console.log('Mock connector QR, cancellation, personal bot and school inventory passed');
   await teacher.context().close();
   console.log('Head teacher PIN settings passed');
@@ -173,6 +184,81 @@ try {
   const chinese = page.locator('[data-subject="语文"] textarea').first();
   await chinese.waitFor();
   await page.waitForSelector('.workspace-clock[datetime]');
+  const math = page.locator('[data-reminders="数学"]').first();
+  for (const width of [1920,1366,1024,900,390,320]) {
+    await page.setViewportSize({width,height:768});
+    await page.evaluate(()=>new Promise(resolve=>globalThis.requestAnimationFrame(()=>globalThis.requestAnimationFrame(()=>resolve()))));
+    const centers=await math.locator('.c-pill,.subject-pin-button,.add-homework-item,.history-button').evaluateAll(nodes=>nodes.map(node=>{
+      const box=node.getBoundingClientRect();
+      return box.top+box.height/2;
+    }));
+    assert.equal(centers.length,4);
+    assert.ok(Math.max(...centers)-Math.min(...centers)<=1, width+'px '+centers);
+  }
+  await page.setViewportSize({width:1366,height:768});
+  await page.click('[aria-label="数学：引用近期作业"]');
+  await page.waitForSelector('.history-choice');
+  if (process.env.HH_CAPTURE) await page.locator('.history-dialog').screenshot({path:path.join(process.env.HH_CAPTURE,'history.png')});
+  await page.click('.history-choice:has-text("口算练习")');
+  await page.waitForSelector('.quoted-row[data-number="1."]:has-text("口算练习")');
+  assert.equal(await math.locator('textarea').count(),0);
+  if (process.env.HH_CAPTURE) await page.locator('[data-reminders="数学"]').first().screenshot({path:path.join(process.env.HH_CAPTURE,'history-card.png')});
+  // Mixing a new item with a reference must never copy the reference into the saved day.
+  await math.locator('.add-homework-item').click();
+  await math.locator('textarea').fill('完成练习册');
+  await page.waitForSelector('#status:text("已同步")');
+  assert.deepEqual((await state()).days[today].items.map(item=>item.content),['完成练习册']);
+  await math.locator('.quoted-row[data-number="2."]').waitFor();
+  if (process.env.HH_CAPTURE) await math.screenshot({path:path.join(process.env.HH_CAPTURE,'mixed.png')});
+  const nextMonday = 7 - (new Date(today).getUTCDay()+6)%7;
+  const after = days => new Date(Date.parse(today)+days*86400000).toISOString().slice(0,10);
+  const later = after(nextMonday+7);
+  const labels = ['下周一',later.slice(5).replace('-','.')+'交','今'];
+  await put('day',{items:[
+    {subject:'数学',content:'完成练习册',dueDate:after(nextMonday)},
+    {subject:'数学',content:'订正错题',dueDate:later}
+  ]});
+  const checkLabels = async card => {
+    await card.locator('.due-btn.has-due').nth(2).waitFor();
+    assert.deepEqual(await card.locator('.due-btn.has-due').allTextContents(),labels);
+    const offsets = await card.locator('.due-btn.has-due').evaluateAll(nodes=>nodes.map(node=>{
+      const text = node.parentElement.querySelector('.homework-item-input');
+      const style = window.getComputedStyle(text);
+      const firstLine = text.getBoundingClientRect().top + parseFloat(style.borderTopWidth)
+        + parseFloat(style.paddingTop) + parseFloat(style.lineHeight)/2;
+      const rect = node.getBoundingClientRect();
+      return Math.abs(rect.top+rect.height/2-firstLine);
+    }));
+    assert.ok(offsets.every(offset=>offset<=1),JSON.stringify(offsets));
+  };
+  await checkLabels(math);
+  if (process.env.HH_CAPTURE) await math.screenshot({path:path.join(process.env.HH_CAPTURE,'due-labels.png')});
+  const reminderBoard=await admin.context().newPage();
+  await reminderBoard.goto('/c/default');
+  await reminderBoard.waitForSelector('.quoted-line:has-text("口算练习")',{timeout:5000});
+  const mathBoard = reminderBoard.locator('[data-reminders="数学"]').first();
+  assert.deepEqual(await mathBoard.locator('.due-tag').allTextContents(),labels);
+  if (process.env.HH_CAPTURE) await mathBoard.screenshot({path:path.join(process.env.HH_CAPTURE,'due-board.png')});
+  assert.equal((await (await page.request.get('/api/due-items')).json()).items.length,1);
+  await admin.click('#nav [data-p=entry]');
+  await admin.waitForSelector('.quoted-row:has-text("口算练习")');
+  const mathAdmin = admin.locator('[data-reminders="数学"]').first();
+  await checkLabels(mathAdmin);
+  await admin.click('[aria-label="数学：引用近期作业"]');
+  await admin.setViewportSize({width:375,height:760});
+  const dialog=admin.locator('.history-dialog');
+  assert.ok(await dialog.evaluate(node=>node.scrollWidth<=node.clientWidth+1));
+  if (process.env.HH_CAPTURE) await dialog.screenshot({path:path.join(process.env.HH_CAPTURE,'history-mobile.png')});
+  await admin.setViewportSize({width:1440,height:900});
+  assert.equal(await admin.locator('.history-choice:disabled:has-text("已引用")').count(),1);
+  await admin.click('.history-dialog header button');
+  await admin.click('[aria-label="取消引用：口算练习"]');
+  await reminderBoard.waitForSelector('.quoted-line',{state:'detached',timeout:5000});
+  await reminderBoard.close();
+  await put('day',{items:[]});
+  await page.waitForFunction(()=>document.querySelector('[data-subject="数学"] textarea')?.value==='');
+  assert.equal((await (await page.request.get('/api/due-items')).json()).items.length,1);
+  console.log('Classroom reminders, live board, removal and single due item passed');
   // Drive the actual sync path with a simulated server minute boundary.
   let minute=34;
   await page.route('**/api/meta',async route=>{
@@ -260,6 +346,7 @@ try {
   // Block the write even if Chromium restores connectivity while closing this context.
   await page.route('**/api/day*',route=>route.abort('internetdisconnected'));
   await page.context().setOffline(true);
+  await page.waitForFunction(()=>window.navigator.onLine===false);
   await chinese.fill('离线编辑后重开');
   await page.waitForSelector('#status:text("离线暂存")');
   const storageState = {
@@ -267,6 +354,10 @@ try {
     origins:[{origin:baseURL,localStorage:await page.evaluate(()=>Object.entries(localStorage).map(([name,value])=>({name,value})))}]
   };
   assert.ok(storageState.origins[0].localStorage.some(i=>i.name.startsWith('homework-draft:v3:202415:')));
+  // Unload while still offline. Closing Chromium's context directly can restore
+  // connectivity before pagehide and legitimately trigger a final online sync.
+  assert.equal((await state()).days[today].entries.语文,'本机作业');
+  await page.goto('about:blank');
   await page.context().close();
   assert.equal((await state()).days[today].entries.语文,'本机作业');
   // Restore one browser profile under another login before reopening as the original user.

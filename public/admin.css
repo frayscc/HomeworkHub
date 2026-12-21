@@ -35,6 +35,12 @@
   #robot-admin .table-foot {padding:14px}
   #robot-admin .btn,#robot-dialog button {min-height:44px}
 }
+#robot-systems>div,#failure-note {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#robot-systems>div {padding:16px 22px;border-top:1px solid var(--line-soft);background:var(--panel-2)}
+#robot-systems>div>div,#failure-text {flex:1 1 240px;overflow-wrap:anywhere}
+#robot-systems button {color:var(--danger)}
+#robot-systems small {margin-top:4px}
+@media(max-width:760px) { #robot-systems>div {padding:14px} }
 #robot-info:empty {display:none}
 #qq-binding [hidden] { display:none !important; }
 #qq-binding { display:grid; gap:10px; min-width:0; overflow-wrap:anywhere; }
